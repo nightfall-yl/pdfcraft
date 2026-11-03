@@ -33,6 +33,8 @@ mcp = ["dep:base64", "dep:craft-jsonrpc", "dep:craft-mcp-server"]
 # Synthetic printer profiles for the app-managed print colour tests.
 craft-cms = { workspace = true }
 craft-image-codecs = { workspace = true }
+# Building a synthetic scanned image for the copy-restriction tool tests.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # Word exports read back as Word reads them.
 craft-docx = { workspace = true }
 craft-wordmodel = { workspace = true }

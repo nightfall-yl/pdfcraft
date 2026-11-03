@@ -442,6 +442,10 @@ impl Automation {
             Some(t) if t >= 1 => Some(usize::try_from(t).map_err(|_| ToolError::InvalidArgs(format!("target_bytes {t} is too large")))?),
             Some(t) => return Err(ToolError::InvalidArgs(format!("target_bytes must be at least 1, not {t}"))),
         };
+        // Discarding is Remove Hidden Information on the copy: the same permission as the edit.
+        if !discard.is_empty() && !self.doc(a)?.allows_modification() {
+            return Err(failed(pdfcraft_engine::EditError::NotPermitted("changes to the document")));
+        }
         let (mut bytes, mut r) = self.session.optimized_bytes(id, &settings, &discard).map_err(failed)?;
         let mut attempts = 1;
         let mut step_used = 0;
