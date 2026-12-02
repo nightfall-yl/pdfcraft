@@ -302,6 +302,7 @@ impl PdfCraftApp {
             page_props_draft: None,
             field_table_draft: None,
             form_preview: false,
+            attachment_zones: Default::default(),
             window_title: String::new(),
             page_title: String::new(),
             recovery: None,

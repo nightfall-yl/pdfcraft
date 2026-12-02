@@ -1050,13 +1050,66 @@ fn attachment_save_preserves_bytes_metadata_and_selected_destination() {
     assert_eq!(doc.bytes.as_ref(), &original);
 }
 
+/// Holds the native picker at the host boundary but writes through the real filesystem, so the
+/// production callbacks can attach an actual NTFS alternate data stream.
+#[cfg(windows)]
+struct DiskWrites(Arc<ScriptedFiles>);
+
+#[cfg(windows)]
+impl craft::host::Files for DiskWrites {
+    fn pick(&self, request: craft::host::PickRequest) -> craft::host::PickId {
+        self.0.pick(request)
+    }
+
+    fn save(&self, request: craft::host::PickRequest, bytes: Vec<u8>) -> craft::host::PickId {
+        self.0.save(request, bytes)
+    }
+
+    fn can_pick(&self) -> bool {
+        self.0.can_pick()
+    }
+
+    fn browser_saves(&self) -> bool {
+        self.0.browser_saves()
+    }
+
+    fn take_answer(&self, id: craft::host::PickId) -> Option<Picked> {
+        self.0.take_answer(id)
+    }
+
+    fn forget(&self, id: craft::host::PickId) {
+        self.0.forget(id);
+    }
+
+    fn pick_pending(&self) -> bool {
+        self.0.pick_pending()
+    }
+
+    fn read(&self, path: &std::path::Path) -> Result<Vec<u8>, craft::host::FileError> {
+        craft::host::NoPickFiles::default().read(path)
+    }
+
+    fn write(&self, path: &std::path::Path, bytes: &[u8], intent: craft::host::WriteIntent) -> Result<bool, craft::host::FileError> {
+        craft::host::NoPickFiles::default().write(path, bytes, intent)
+    }
+
+    fn last_folder(&self, purpose: &str) -> Option<std::path::PathBuf> {
+        self.0.last_folder(purpose)
+    }
+}
+
+/// Windows: `path`'s `Zone.Identifier` stream, when it has one.
+#[cfg(windows)]
+fn zone_of(path: &std::path::Path) -> Option<Vec<u8>> {
+    std::fs::read(format!("{}:Zone.Identifier", path.display())).ok()
+}
+
 /// Windows: a saved attachment keeps the Mark-of-the-Web of the PDF it came from, and gets the
 /// Internet zone when that PDF has none or isn't a file (#3990).
 #[cfg(windows)]
 #[test]
 fn a_saved_attachment_carries_the_documents_zone() {
     let dir = AttachmentDir::new();
-    let zone_of = |p: &std::path::Path| std::fs::read(format!("{}:Zone.Identifier", p.display())).ok();
     let mail = dir.0.join("from mail.pdf");
     std::fs::write(&mail, attachment_fixture()).unwrap();
     let zone = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://mail.example/invoice.pdf\r\n";
@@ -1075,6 +1128,65 @@ fn a_saved_attachment_carries_the_documents_zone() {
         h.run_steps(2);
         assert_eq!(std::fs::read(&chosen).unwrap(), b"hello notes");
         assert_eq!(zone_of(&chosen).as_deref(), Some(expected.as_bytes()), "document {i}");
+    }
+}
+
+/// Windows: a PDF attachment opened in a tab keeps the Mark-of-the-Web of the document it came
+/// from, so what Split, Extract and Save As write from that tab carries it, or the Internet zone
+/// when the document has none (#7888).
+#[cfg(windows)]
+#[test]
+fn files_written_from_an_attachments_tab_carry_the_documents_zone() {
+    let zone_of = |p: &std::path::Path| std::fs::read(format!("{}:Zone.Identifier", p.display())).ok();
+    let dir = AttachmentDir::new();
+    let outer = attachment_pdf("inner.pdf", &fixture(2));
+    let mail = dir.0.join("from mail.pdf");
+    std::fs::write(&mail, &outer).unwrap();
+    let zone = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://mail.example/outer.pdf\r\n";
+    std::fs::write(format!("{}:Zone.Identifier", mail.display()), zone).unwrap();
+    let local = dir.0.join("local.pdf");
+    std::fs::write(&local, &outer).unwrap();
+    for (i, (parent, expected)) in [(&mail, zone), (&local, pdfcraft_platform::zone::INTERNET_ZONE)].into_iter().enumerate() {
+        let mut h = harness(&[]);
+        h.state_mut().open_bytes(&format!("outer{i}.pdf"), Some(parent.to_string_lossy().into_owned()), outer.clone()).unwrap();
+        h.run_steps(2);
+        let parent_id = h.state().views.last().unwrap().id;
+        let tabs = h.state().views.len();
+        h.state_mut().attachment_action(parent_id, 0, true);
+        h.run_steps(2);
+        assert_eq!(h.state().views.len(), tabs + 1, "parent {i}: the attachment opens as a tab");
+
+        let split = dir.0.join(format!("split{i}"));
+        std::fs::create_dir(&split).unwrap();
+        h.state_mut().pick_override = Some(vec![split.to_string_lossy().into_owned()]);
+        h.state_mut().split_active(&pdfcraft_ui_egui::SplitPlan::By(pdfcraft_engine::SplitBy::PageCount(1)));
+        h.run_steps(2);
+        let parts = files_under(&split);
+        assert_eq!(parts.len(), 2, "parent {i}: two split parts, got {parts:?}");
+        for part in &parts {
+            assert_eq!(zone_of(part).as_deref(), Some(expected.as_bytes()), "parent {i}: Split wrote {part:?}");
+        }
+
+        let extract = dir.0.join(format!("extract{i}"));
+        std::fs::create_dir(&extract).unwrap();
+        h.state_mut().open_extract_dialog();
+        h.state_mut().extract_draft.separate = true;
+        h.state_mut().pick_override = Some(vec![extract.to_string_lossy().into_owned()]);
+        h.state_mut().extract_selection();
+        h.run_steps(2);
+        let pages = files_under(&extract);
+        assert!(!pages.is_empty(), "parent {i}: Extract wrote nothing");
+        for page in &pages {
+            assert_eq!(zone_of(page).as_deref(), Some(expected.as_bytes()), "parent {i}: Extract wrote {page:?}");
+        }
+
+        // The tab has no file of its own, so its first save asks where.
+        let saved = dir.0.join(format!("inner-saved{i}.pdf"));
+        h.state_mut().pick_override = Some(vec![saved.to_string_lossy().into_owned()]);
+        assert!(!h.state_mut().save_active(pdfcraft_ui_egui::SaveTarget::As), "parent {i}: Save As awaits the picker");
+        h.run_steps(2);
+        assert!(saved.is_file(), "parent {i}: Save As wrote the tab");
+        assert_eq!(zone_of(&saved).as_deref(), Some(expected.as_bytes()), "parent {i}: Save As");
     }
 }
 

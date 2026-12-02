@@ -773,6 +773,10 @@ pub struct PdfCraftApp {
     /// Shortcuts pressed while a text field had the keyboard, run on the next frame (see
     /// `registry_shortcuts`).
     deferred_commands: Vec<(&'static str, Option<DocId>)>,
+    /// The Mark-of-the-Web (#3990) of documents that have no file to read it from: a PDF
+    /// attachment opened in a tab records its parent's zone, or the Internet zone, and the files
+    /// Save, Split and Extract write from it carry that zone (#7888). Empty off Windows.
+    pub(crate) attachment_zones: std::collections::HashMap<DocId, Vec<u8>>,
     /// The native menu bar (macOS), while it is installed; the in-window bar shows otherwise.
     pub(crate) native_menu: Option<craft_menu::NativeMenu>,
     /// Input a menu click stands for (⌘C, Delete…), waiting to join a pass's input (see

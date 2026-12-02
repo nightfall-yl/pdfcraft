@@ -307,6 +307,8 @@ impl PdfCraftApp {
             self.notify_fmt("Couldn't save {name}: {e}", &[("name", dest), ("e", &e.to_string())]);
             return false;
         }
+        // Windows: a tab opened from an attachment keeps its parent's Mark-of-the-Web (#7888).
+        self.mark_written_from(id, std::path::Path::new(dest));
         // Our own write is not a change on disk to reload (#431).
         self.watch.known_now(id, dest);
         match self.session.mark_saved(id, bytes, Some(dest.to_string())) {
