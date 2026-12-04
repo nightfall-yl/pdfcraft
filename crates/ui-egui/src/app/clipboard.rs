@@ -297,6 +297,17 @@ impl PdfCraftApp {
                 let offset = [x - (bounds[0] + bounds[2]) / 2.0, y - (bounds[1] + bounds[3]) / 2.0];
                 self.apply_edit(pdfcraft_engine::Edit::PasteComments { xfdf, page, offset: Some(offset) })
             }
+            None if in_place => {
+                let pasted = self.apply_edit(pdfcraft_engine::Edit::PasteComments { xfdf, page: current, offset: None });
+                if pasted {
+                    // A bundle still on the pointer from an earlier paste goes, as a hung paste replaces it.
+                    if let Some(view) = self.views.get_mut(i) {
+                        view.comments.gesture = None;
+                    }
+                    self.notify_tr("Pasted in the same place as the originals");
+                }
+                pasted
+            }
             None => {
                 let Some(view) = self.views.get_mut(i) else { return false };
                 view.comments.clear_selection();
