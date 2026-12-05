@@ -65,8 +65,8 @@ mod windows_manifest;
 const APP_ID: &str = "ai.storyteller.pdfcraft";
 const NIGHTLY_APP_ID: &str = "ai.storyteller.pdfcraft.nightly";
 
-/// The app icon (assets/app-icon/README.md). macOS gets the version on Apple's icon grid, with a
-/// transparent margin; Windows and Linux get the full-bleed tile.
+/// The app icon (assets/app-icon/README.md), generated from the same master on every platform.
+/// macOS uses the 1024 px PNG; Windows and Linux use the 256 px hicolor PNG.
 #[cfg(target_os = "macos")]
 const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/app-icon/pdfcraft-1024.png");
 #[cfg(not(target_os = "macos"))]

@@ -3,8 +3,8 @@
   "app": "pdfcraft",
   "channel": "nightly-v1",
   "source": {
-    "master": "assets/app-icon/pdfcraft-1024.png",
-    "note": "The stable 1024 master, padded as its designer made it; the nightly files are derived from it, never upscaled from a smaller icon."
+    "master": "the stable 1024 artwork that preceded the 2026-12-05 icon replacement",
+    "note": "The previous stable master (assets/app-icon/pdfcraft-1024.png at the time), padded as its designer made it; the nightly files are derived from it, never upscaled from a smaller icon. The stable app icon was replaced on 2026-12-05; these Nightly files were not regenerated."
   },
   "transform": {
     "summary": "The app mark (white/light strokes and their antialiasing) is copied unchanged; only the background square is deepened.",
