@@ -86,7 +86,6 @@ const TITLES: &[&str] = &[
     "Page navigation",
     "Page display",
     "Show/Hide",
-    "Side panels",
     "Display theme",
     "Tools",
     "Fill & Sign",
@@ -96,7 +95,6 @@ const TITLES: &[&str] = &[
 const SEP: &str = "---";
 
 const FILE: &[&str] = &[
-    "create.blank",
     "file.open",
     "file.open_recent",
     "file.pin_folder",
@@ -119,7 +117,7 @@ const FILE: &[&str] = &[
     "print.dialog",
     QUIT,
 ];
-const CREATE: &[&str] = &["create.file", "create.multiple", "create.multiple_separate", "create.images", "create.clipboard"];
+const CREATE: &[&str] = &["create.blank", "create.file", "create.multiple", "create.multiple_separate", "create.images", "create.clipboard"];
 const EXPORT: &[&str] = &["export.docx", "export.pptx", "export.rtf", "export.html", "export.text", SEP, "export.image", "export.all_images"];
 const PROTECT: &[&str] = &["protect.password", "protect.remove", "protect.unlock", SEP, "protect.properties"];
 const EDIT: &[&str] = &[
@@ -149,7 +147,16 @@ const EDIT: &[&str] = &[
     "app.preferences",
 ];
 const ZOOM: &[&str] = &[ACTUAL_SIZE, PAGE_LEVEL, FIT_WIDTH, FIT_HEIGHT, "view.fit_visible", SEP, ZOOM_IN, ZOOM_OUT, SEP, "view.marquee_zoom"];
-const NAVIGATION: &[&str] = &["view.focus_page_input", SEP, "view.previous_view", "view.next_view"];
+const NAVIGATION: &[&str] = &[
+    "view.first_page",
+    "view.previous_page",
+    "view.next_page",
+    "view.last_page",
+    "view.focus_page_input",
+    SEP,
+    "view.previous_view",
+    "view.next_view",
+];
 const DISPLAY: &[&str] = &[
     "view.layout.single",
     "view.layout.two_up",
@@ -160,12 +167,13 @@ const DISPLAY: &[&str] = &[
     SEP,
     "view.fit_width_scrolling",
     "view.fit_one_page",
+    SEP,
+    ROTATE_CW,
+    ROTATE_CCW,
 ];
 const THEMES: &[&str] = &["view.theme.system", "view.theme.light", "view.theme.dark"];
-const SHOW_HIDE: &[&str] = &["view.rulers"];
-const PANES: &[&str] = &["view.side_panel", "view.tools_pane", "view.split"];
-const PANE_COMMANDS: &[&str] = &["comment.list", "form.fields", "ui.dock.reset"];
-const MODES: &[&str] = &["view.full_screen", "view.full_screen_with_menu_bar", "view.read_mode", crate::viewer_prefs::TOGGLE];
+const SHOW_HIDE: &[&str] = &["view.side_panel", "view.tools_pane", "view.split", "view.rulers", "view.toggle_interface"];
+const MODES: &[&str] = &["view.full_screen", "view.read_mode"];
 const PAGES: &[&str] = &[
     "page.organize",
     SEP,
@@ -239,8 +247,6 @@ pub(crate) fn menu_path(id: &str) -> Option<&'static [&'static str]> {
         (&[ROTATE_CW, ROTATE_CCW], &["View", "Rotate view"]),
         (NAVIGATION, &["View", "Page navigation"]),
         (DISPLAY, &["View", "Page display"]),
-        (PANES, &["View"]),
-        (PANE_COMMANDS, &["View"]),
         (MODES, &["View"]),
         (THEMES, &["View", "Display theme"]),
         (&["view.palette"], &["View"]),
@@ -385,29 +391,28 @@ impl PdfCraftApp {
         let window = list(WINDOW, &mut used);
         let mut help = list(HELP, &mut used);
         let mut view = vec![
-            Node::submenu(tl!("Zoom"), list(ZOOM, &mut used)),
-            Node::submenu(tl!("Rotate view"), list(&[ROTATE_CW, ROTATE_CCW], &mut used)),
             Node::submenu(tl!("Page navigation"), list(NAVIGATION, &mut used)),
             Node::submenu(tl!("Page display"), list(DISPLAY, &mut used)),
-            Node::submenu(tl!("Show/Hide"), list(SHOW_HIDE, &mut used)),
+            Node::submenu(tl!("Zoom"), list(ZOOM, &mut used)),
+            Node::Separator,
+            Node::submenu(tl!("Tools"), self.tools_menu(&used, mac)),
+            Node::submenu(tl!("Show/Hide"), {
+                let mut children = list(SHOW_HIDE, &mut used);
+                children.push(Node::Separator);
+                children.extend(PANELS.iter().filter(|(_, name, ..)| *name != "compare").map(|(_, name, label)| {
+                    Item::new(CommandRef::with_params(PANEL, serde_json::json!({ "panel": name })), tl!(label)).radio(false).into()
+                }));
+                children.push(Node::Separator);
+                used.push("ui.dock.reset");
+                children.push(self.menu_item("ui.dock.reset", None, mac));
+                children
+            }),
+            Node::submenu(tl!("Display theme"), list(THEMES, &mut used)),
             Node::Separator,
         ];
-        view.extend(list(PANES, &mut used));
-        view.push(Node::submenu(
-            tl!("Side panels"),
-            PANELS
-                .iter()
-                .map(|(_, name, label)| {
-                    Item::new(CommandRef::with_params(PANEL, serde_json::json!({ "panel": name })), tl!(label)).radio(false).into()
-                })
-                .collect(),
-        ));
-        view.extend(list(PANE_COMMANDS, &mut used));
-        view.push(Node::Separator);
         view.extend(list(MODES, &mut used));
-        view.push(Node::submenu(tl!("Display theme"), list(THEMES, &mut used)));
         view.push(Node::Separator);
-        view.push(Node::submenu(tl!("Tools"), self.tools_menu(&used, mac)));
+        view.push(Node::Item(Item::new(CommandRef::with_params(PANEL, serde_json::json!({ "panel": "compare" })), tl!("Compare")).radio(false)));
         view.extend(list(&["view.palette"], &mut used));
         for nodes in [&mut file, &mut edit, &mut view, &mut sign, &mut help] {
             craft::menu::tidy(nodes);

@@ -13,7 +13,7 @@
 /// prompt shows both, and an AppImage's menu entry gets the icon.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {
-    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.pdfcraft.png")),
+    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/pdfcraft.png")),
     accent: Some([0xb7, 0x02, 0x28]),
     ..craft::update::suite::PDFCRAFT
 };
@@ -343,6 +343,8 @@ pub struct PdfCraftApp {
     /// The continuations of the colour pickers open on the dialog host.
     pub(crate) colour_picks: colour_picker::ColourPicks,
     pub(crate) hotbar: hotbar::Hotbar,
+    /// 自用 fork: the Mode Bar's custom tools (persisted tool ids, in order).
+    pub(crate) mode_tools: chrome::mode_tools::ModeTools,
     /// Preferences ▸ Appearance: light, dark, or as the system says.
     pub theme_preference: craft::theme::ModeChoice,
     /// The suite the Appearance page reads its themes from: an in-memory one, as PdfCraft keeps

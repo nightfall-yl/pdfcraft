@@ -2,7 +2,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use craft::behavior::DockSide;
 use craft::theme::color::{Rgba, Srgba};
 use craft::theme::selection::MotionChoice;
 use craft::theme::variant::Tone;
@@ -62,7 +61,6 @@ struct PrefsDraft {
     language: String,
     ui_scale: Option<f32>,
     tools_right: bool,
-    rail_right: bool,
     animation: MotionChoice,
     reopen_last_session: bool,
     restore_last_view: bool,
@@ -102,7 +100,6 @@ impl PrefsDraft {
             language: app.language.clone(),
             ui_scale: app.ui_scale,
             tools_right: crate::side_panels::tools_on_right(app),
-            rail_right: app.rail_side != DockSide::Start,
             animation: app.animation_effects,
             reopen_last_session: app.reopen_last_session,
             restore_last_view: app.restore_last_view,
@@ -146,12 +143,12 @@ impl PrefsDraft {
             language: i18n::AUTO.to_string(),
             ui_scale: None,
             tools_right: false,
-            rail_right: true,
             animation: MotionChoice::System,
             reopen_last_session: false,
             restore_last_view: true,
             reload_changed_files: true,
-            update_check_at_start: true,
+            // 自用 fork: 默认不检查更新（与 PdfCraftApp::with_host 的初始值一致）。
+            update_check_at_start: false,
             show_secured_notice: true,
             recent_limit: crate::RECENT_FILES_DEFAULT,
             system_title_bar: false,
@@ -228,10 +225,10 @@ impl PdfCraftApp {
         let output = {
             let mut prefs = Prefs::new(self, draft, selection, host, answers, &ctx);
             PreferencesWindow::new(Bind::bound(state))
-                .mode(PreferencesMode::Live)
                 .layout(PreferencesLayout::Cards)
                 // Production applies each row as it changes, and Escape closes the window with the typing kept.
                 .escape_keeps_typing()
+                .embedded()
                 .remember(SaveKey::new("pdfcraft.preferences"))
                 .show(ui, &mut prefs)
         };
@@ -357,10 +354,10 @@ fn animation_table<'a>() -> Table<'a, MotionChoice> {
 fn mode_table<'a>() -> Table<'a, Mode> {
     vec![
         (Mode::AllTools, "all", tl!("All tools")),
-        (Mode::Read, "read", tl!("Read")),
         (Mode::Edit, "edit", tl!("Edit")),
         (Mode::Convert, "convert", tl!("Convert")),
         (Mode::Sign, "sign", tl!("E-Sign")),
+        (Mode::Read, "read", tl!("Read")),
     ]
 }
 
@@ -440,7 +437,6 @@ impl PreferencesModel for Prefs<'_> {
             }
             ("general.scale", PrefValue::Choice(id)) => d.ui_scale = id.parse::<u16>().ok().map(|p| f32::from(p) / 100.0),
             ("general.tools_side", PrefValue::Choice(id)) => d.tools_right = lookup(&side_table(), &id).unwrap_or(d.tools_right),
-            ("general.rail_side", PrefValue::Choice(id)) => d.rail_right = lookup(&side_table(), &id).unwrap_or(d.rail_right),
             ("general.animation", PrefValue::Choice(id)) => d.animation = lookup(&animation_table(), &id).unwrap_or(d.animation),
             ("general.reopen", PrefValue::Bool(v)) => d.reopen_last_session = v,
             ("general.restore_view", PrefValue::Bool(v)) => d.restore_last_view = v,
@@ -565,7 +561,6 @@ impl PreferencesModel for Prefs<'_> {
                 i18n::set_current(Lang::from_pref(&d.language));
                 d.ui_scale = fresh.ui_scale;
                 d.tools_right = fresh.tools_right;
-                d.rail_right = fresh.rail_right;
                 d.animation = fresh.animation;
                 d.reopen_last_session = fresh.reopen_last_session;
                 d.restore_last_view = fresh.restore_last_view;
@@ -649,7 +644,6 @@ impl PreferencesDraft for Prefs<'_> {
         i18n::set_current(Lang::from_pref(&self.app.language));
         self.app.ui_scale = d.ui_scale;
         crate::side_panels::set_tools_on_right(self.app, d.tools_right)?;
-        crate::side_panels::set_rail_side(self.app, if d.rail_right { DockSide::End } else { DockSide::Start })?;
         self.app.animation_effects = d.animation;
         self.app.reopen_last_session = d.reopen_last_session;
         self.app.restore_last_view = d.restore_last_view;
@@ -729,7 +723,6 @@ impl Prefs<'_> {
             RowSpec::new("general.scale", tl!("Interface size"), RowKind::choice(scale, scales))
                 .help(tl!("Auto follows the system's text size. Pages always render at the display's full resolution.")),
             choice_row("general.tools_side", tl!("Tools panel side"), d.tools_right, &side_table()),
-            choice_row("general.rail_side", tl!("Navigation rail side"), d.rail_right, &side_table()),
             choice_row("general.animation", tl!("Animation effects"), d.animation, &animation_table()),
         ];
         #[cfg(not(target_arch = "wasm32"))]

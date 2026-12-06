@@ -1,48 +1,81 @@
-//! The view rail: the end slot's column of view controls (dock side, page display, rotation, fit, zoom, page
-//! stepping, history and the page box) for the active document.
+//! The view rail: the view controls in the mode bar (page stepping, the quick tools, zoom,
+//! fit, rotation and quick actions) for the active document.
+//! 自用 fork: 精简为固定簇并入 Mode Bar（打印按钮之后、命令搜索之前）。
 
+use craft::behavior::IconId;
 use craft::behavior::kurbo::Size;
-use craft::behavior::{DockSide, IconId};
-use craft::pages::PageDisplay;
 use craft::theme::TypeRole;
 use craft::ui::buttons::{IconButton, ToggleButton};
-use craft::ui::contract::{Bind, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
+use craft::ui::contract::{Bind, Props as _, Show as _};
 use craft::ui::display::Text;
-use craft::ui::menu::{Menu, MenuItem};
-use craft::ui::runtime::{env::Env, focus};
+use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus;
 use craft::ui::text::{TextField, ZoomField, ZoomScale};
 use egui::Ui;
 
-use crate::PdfCraftApp;
+use crate::{PdfCraftApp, QuickTool};
 
-/// Shows the rail's view cluster; nothing without an active document or a current page to view.
-pub(crate) fn show(app: &mut PdfCraftApp, ui: &mut Ui) {
-    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| controls(app, ui));
-}
-
-fn controls(app: &mut PdfCraftApp, ui: &mut Ui) {
+/// The rail cluster inside the mode bar: page stepping, the quick tools, zoom, fit, rotation
+/// and the quick actions, between the document buttons and the command search.
+pub(crate) fn mode_bar_cluster(app: &mut PdfCraftApp, ui: &mut Ui) {
+    let quick = app.quick_tool;
     let Some((index, id)) = app.active_ids() else { return };
     let Some(doc) = app.session.get(id) else { return };
     let page_count = doc.info.pages.len();
     let labels: Vec<String> = doc.info.pages.iter().map(|p| p.label.clone()).collect();
-    let rail_on_right = app.rail_side == DockSide::End;
     let Some(view) = app.views.get_mut(index) else { return };
     let current = view.current();
-    // Without a current page there is nothing to view or zoom.
     let Some(page) = doc.info.pages.get(current) else { return };
     let page_size = Size::new(f64::from(page.width.max(1.0)), f64::from(page.height.max(1.0)));
 
-    let (field_size, caption_size) = {
-        let env = Env::of(ui);
-        // The page box takes the rail's whole width, as the zoom field does, so a four-digit page number fits.
-        (egui::vec2(ui.available_width(), env.tokens.size.control.md), env.tokens.typography.caption.size)
-    };
-    // Taken once, in the pass that shows the field, also while the field is not focused.
+    let env = Env::of(ui);
+    let height = env.tokens.size.control.md;
+    let field_w = 64.0;
+
+    // 页码组：上一页、下一页、页码输入框 + 位置文字
+    IconButton::command(IconId::new("chevron_up"), "view.previous_page").show(ui);
+    IconButton::command(IconId::new("chevron_down"), "view.next_page").show(ui);
+    ui.add_space(2.0);
+    page_number_group(ui, view, &labels, page_count, current, height, field_w);
+    ui.add_space(4.0);
+
+    // 快速工具：select / hand，选中者高亮
+    ToggleButton::command("view.select_tool").icon(IconId::new("mouse_pointer_2")).selected(quick == QuickTool::Select).icon_only().show(ui);
+    ToggleButton::command("view.hand_tool").icon(IconId::new("hand")).selected(quick == QuickTool::Hand).icon_only().show(ui);
+    ui.add_space(4.0);
+
+    // 缩放组：放大、缩小、缩放输入框
+    IconButton::command(IconId::new("zoom_in"), "view.zoom.in").show(ui);
+    IconButton::command(IconId::new("zoom_out"), "view.zoom.out").show(ui);
+    ui.add_space(2.0);
+    zoom_group(ui, view, page_size, height, field_w);
+    ui.add_space(4.0);
+
+    // 适应切换 + 三个快捷操作
+    IconButton::command(IconId::new("maximize_2"), "view.fit_toggle").label(crate::commands::control_label("view.fit_toggle")).show(ui);
+    // 自用 fork: 单页/双页视图切换 — 标签显示当前状态，单击切换（默认单页）。
+    let two_up = view.view.display == crate::canvas::PageDisplay::TwoUp;
+    let layout = IconButton::new(IconId::new("columns-2"))
+        .label(crate::i18n::t(if two_up { "Two-page view" } else { "Single page" }).to_string())
+        .show(ui);
+    if layout.clicked() {
+        view.view.display = if two_up { crate::canvas::PageDisplay::Single } else { crate::canvas::PageDisplay::TwoUp };
+        let page = view.current();
+        view.view.go_to(page);
+    }
+    IconButton::command(IconId::new("rotate_cw"), "page.rotate").show(ui);
+    IconButton::command(IconId::new("highlighter"), "comment.highlight").show(ui);
+    IconButton::command(IconId::new("trash-2"), "page.delete").show(ui);
+}
+
+fn page_number_group(ui: &mut Ui, view: &mut crate::DocView, labels: &[String], page_count: usize, current: usize, height: f32, field_w: f32) {
     let reselect = std::mem::take(&mut view.page_input_reselect);
     let input_id = view.page_input_id();
+    let field_size = egui::vec2(field_w, height);
     let (field_rect, _) = ui.allocate_exact_size(field_size, egui::Sense::hover());
     let edit = TextField::new("Current page", Bind::bound(&mut view.page_input))
         .id(input_id)
+        .mono()
         .centred()
         .select_on_focus()
         .select_all(reselect)
@@ -53,74 +86,31 @@ fn controls(app: &mut PdfCraftApp, ui: &mut Ui) {
     }
     if edit.submitted {
         let typed = view.page_input.clone();
-        view.go_to_typed(&typed, &labels);
+        view.go_to_typed(&typed, labels);
         view.page_input_draft = false;
     }
     if edit.escaped {
         view.page_input_draft = false;
     }
-    // Navigation updates the box, never text being typed into it: the field keeps the focus after Enter, and its
-    // focus is on its text part, which counts as the field.
     if !(view.page_input_draft && focus::is_focused(ui.ctx(), edit.response.id)) {
         view.page_input_draft = false;
         view.page_input = view.current_page_label(labels.get(view.current()).map(String::as_str));
     }
 
     let label = labels.get(current).map_or("", String::as_str);
-    // Out of range (an empty document) reads "Page 0 of 0", never past the end.
     let shown = if current < page_count { current + 1 } else { page_count };
     let of = crate::i18n::fmt(crate::i18n::t("Page {p} of {n}"), &[("p", &shown.to_string()), ("n", &page_count.to_string())]);
     let position = super::page_position(current, page_count, label);
-    // "1488/1500" has no space to wrap at and is wider than the rail: it breaks after the slash instead.
-    let one_line =
-        ui.fonts_mut(|fonts| fonts.layout_no_wrap(position.clone(), egui::FontId::proportional(caption_size), egui::Color32::PLACEHOLDER).size().x);
-    let position = if one_line > ui.available_width() { position.replacen('/', "/\n", 1) } else { position };
-    ui.vertical_centered(|ui| Text::new(position).role(TypeRole::Caption).tooltip(of).show(ui));
+    ui.add_space(egui::Vec2::new(4.0, 0.0).x);
+    // 自用 fork: 需求 4 — position 字号和 ZoomField 保持一致
+    Text::new(position).role(TypeRole::Caption).tooltip(of).show(ui);
+}
 
-    IconButton::command(IconId::new("chevron_left"), "view.previous_view").show(ui);
-    IconButton::command(IconId::new("chevron_right"), "view.next_view").show(ui);
-    IconButton::command(IconId::new("chevron_up"), "view.previous_page").show(ui);
-    IconButton::command(IconId::new("chevron_down"), "view.next_page").show(ui);
-
-    // The percent suffix and three digits need the rail's full width, not an icon button's width.
-    let zoom_size = egui::vec2(ui.available_width(), field_size.y);
+fn zoom_group(ui: &mut Ui, view: &mut crate::DocView, page_size: Size, height: f32, field_w: f32) {
+    let zoom_size = egui::vec2(field_w, height);
     let (zoom_rect, _) = ui.allocate_exact_size(zoom_size, egui::Sense::hover());
     let field = ZoomField::new("Zoom", view.canvas_view(), page_size).scale(ZoomScale::Points).show_at(ui, zoom_rect);
     if let Some(edited) = field.view.committed() {
         view.apply_canvas_view(edited);
-    }
-
-    IconButton::command(IconId::new("zoom_in"), "view.zoom.in").show(ui);
-    IconButton::command(IconId::new("zoom_out"), "view.zoom.out").show(ui);
-    ToggleButton::command("view.full_screen").icon(IconId::new("monitor")).icon_only().show(ui);
-    IconButton::command(IconId::new("maximize_2"), "view.fit_toggle").label(crate::commands::control_label("view.fit_toggle")).show(ui);
-    IconButton::command(IconId::new("rotate_cw"), "view.rotate.cw").show(ui);
-
-    // The rows' marks come from the commands' checked state (the catalog), not from here.
-    let display_icon = if view.view.display == PageDisplay::Single { "file-text" } else { "columns-2" };
-    let display = IconButton::new(IconId::new(display_icon)).label("Page display").popup(PopupKind::Menu).show(ui);
-    Menu::new("Page display").opened_by(&display.response, Trigger::Press).show(ui, |ui, _| {
-        for command in [
-            "view.layout.single",
-            "view.layout.two_up",
-            "view.continuous",
-            "view.page_gaps",
-            "view.layout.cover",
-            "view.fit_width_scrolling",
-            "view.fit_one_page",
-            "view.zoom.actual_size",
-            "view.zoom.page_level",
-            "view.fit_visible",
-            "view.read_mode",
-            "view.full_screen",
-        ] {
-            MenuItem::command(command).show(ui);
-        }
-    });
-
-    if rail_on_right {
-        IconButton::command(IconId::new("panel_left"), "view.rail.left").show(ui);
-    } else {
-        IconButton::command(IconId::new("panel_right"), "view.rail.right").show(ui);
     }
 }

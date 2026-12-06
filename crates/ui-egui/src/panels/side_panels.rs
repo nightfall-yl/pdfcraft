@@ -10,14 +10,13 @@ use std::sync::Arc;
 #[cfg(not(target_arch = "wasm32"))]
 use craft::automation::dock as dock_rpc;
 use craft::behavior::dock::{
-    Action, Column, DockEdge, DockError, DockPlacement, Floating, Group, Layout, Node, PanelPlace, PanelState, Permissions, SplitSize, Target,
-    Workspace, node_at,
+    Action, Column, DockEdge, DockError, DockPlacement, Group, Layout, Node, PanelState, Permissions, SplitSize, Target, Workspace,
 };
 use craft::behavior::{Axis, DockSide, IconId};
 use craft::keymap::CommandRef;
 use craft::ui::buttons::IconButton;
-use craft::ui::contract::{Bind, BodyCx, PlainData, Props as _, Show as _, SizeLimits};
-use craft::ui::docking::{DockConfig, DockPanels, DockSizes, GroupAt, HidePanels, IconicMode, PanelKey, PanelSpec, PanelSpecs};
+use craft::ui::contract::{Bind, BodyCx, PlainData, Props as _, Show as _};
+use craft::ui::docking::{DockConfig, DockPanels, GroupAt, HidePanels, IconicMode, PanelKey, PanelSpec, PanelSpecs};
 use craft::ui::menu::PanelRow;
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
@@ -173,57 +172,17 @@ const PAGE_SHARE: f32 = 0.8;
 /// The Tools pane's default width: production's 272 points at every window width (the framework's Format text row keeps the
 /// size field readable in it).
 pub(crate) const TOOLS_WIDTH: f32 = 272.0;
-/// How far past the Tools pane the floating toolbar starts. Production's quick bar stood 14 points into a narrow margin
-/// and was 46 points wide, so its page-side edge was 60 points into the page area (which starts 3 points past the pane,
-/// after the splitter); the rail is 52 points wide, so it starts 10 points past the pane to end just inside that edge
-/// and leave the page's margin beyond it to the page.
-const TOOLBAR_INSET: f32 = 10.0;
-
-/// The arrangement of a new install: Tools at the start edge, the side-panel rail at the window edge,
-/// and the toolbar floating at the start of the page area. The side panels form one collapsed group.
+/// The arrangement of a new install: Tools at the start edge and the side-panel rail at the window
+/// edge. The side panels form one collapsed group. The floating toolbar is gone (自用 fork).
 pub fn default_workspace(rail_side: DockSide) -> Workspace<PanelId> {
     let single = |panel| Column::new(vec![Group::new(vec![panel], 0)]);
-    // The rail is one tool column wide: its column keeps the toolbar's grid, never the theme's column width.
     // The Tools pane opens at production's width (272 points, the old `TOOLS_WIDTH`), not the theme's column width.
-    let (tools, toolbar) = (single(PanelId::Tools).with_width(TOOLS_WIDTH), single(PanelId::Toolbar).with_steps(1));
+    let tools = single(PanelId::Tools).with_width(TOOLS_WIDTH);
     let side = Column::new(vec![Group::new(SIDE.to_vec(), 0)]).with_iconic(true);
     let (start, end) = if rail_edge(rail_side) == DockEdge::Start { (vec![side, tools], Vec::new()) } else { (vec![tools], vec![side]) };
     let page = Node::split(Axis::X, SplitSize::Ratio(PAGE_SHARE), Node::tabs(vec![PanelId::Document], 0), Node::dock(DockEdge::End, end));
     let root = Node::split(Axis::X, SplitSize::Ratio(START_SHARE), Node::dock(DockEdge::Start, start), page);
-    let rect = egui::Rect::from_min_size(egui::pos2(TOOLS_WIDTH + TOOLBAR_INSET, 14.0), egui::vec2(48.0, 400.0));
-    let floating = Floating::new(1, toolbar, rect);
-    Workspace::new(Layout::new(Some(root), vec![floating]))
-}
-
-/// The floating quick toolbar sits in the left margin of the page area, as production's does. The page area starts where
-/// the Tools pane ends, so the toolbar moves by the pane's width when the pane closes and opens, and stays clear of the
-/// page text. A toolbar the user has dragged elsewhere (not in the strip the pane's edge defines) stays where it is.
-fn keep_toolbar_in_the_margin(app: &mut PdfCraftApp) {
-    let open = app.dock.layout().contains(&PanelId::Tools);
-    if open == app.toolbar_tools_open {
-        return;
-    }
-    app.toolbar_tools_open = open;
-    let Some(rect) = toolbar_rect(&app.dock) else { return };
-    let x = rect.min.x;
-    let target = if open {
-        (x < app.default_tools_width).then_some(x + app.default_tools_width)
-    } else {
-        (x >= app.default_tools_width).then_some((x - app.default_tools_width).max(0.0))
-    };
-    if let Some(x) = target.filter(|x| x.is_finite()) {
-        move_toolbar(app, rect.translate(egui::vec2(x - rect.min.x, 0.0)));
-    }
-}
-
-/// The floating toolbar's window rect, `None` when the toolbar is docked or closed.
-fn toolbar_rect(workspace: &Workspace<PanelId>) -> Option<egui::Rect> {
-    workspace.layout().floating.iter().find(|window| window.contains(&PanelId::Toolbar)).map(|window| window.rect)
-}
-
-/// Moves the floating toolbar's window to `rect`. A refused move (a locked layout) leaves it where it is.
-fn move_toolbar(app: &mut PdfCraftApp, rect: egui::Rect) {
-    drop(Arc::make_mut(&mut app.dock).apply(Action::move_floating(PanelId::Toolbar, rect), false, permissions));
+    Workspace::new(Layout::new(Some(root), Vec::new()))
 }
 
 /// Home fits the localized tool list. An open document also needs room for the editing controls
@@ -246,12 +205,6 @@ fn fit_tools_to_window(app: &mut PdfCraftApp, ui: &Ui) {
     }
     if Arc::make_mut(&mut app.dock).apply(Action::resize_column(PanelId::Tools, width), false, permissions).is_ok() {
         app.default_tools_width = width;
-        if app.toolbar_tools_open
-            && let Some(rect) = toolbar_rect(&app.dock)
-            && (rect.left() - previous - TOOLBAR_INSET).abs() <= 1.0
-        {
-            move_toolbar(app, rect.translate(egui::vec2(width - previous, 0.0)));
-        }
     }
 }
 
@@ -296,12 +249,9 @@ fn dock_columns(workspace: &Workspace<PanelId>, edge: DockEdge) -> &[Column<Pane
 }
 
 /// Where a column moved to the `edge` dock goes: a dock holding columns takes it as a new column of its own (a new
-/// dock is refused there), inward of the rail as in the default arrangement, else at the window edge.
+/// dock is refused there), else at the window edge.
 fn edge_target(workspace: &Workspace<PanelId>, edge: DockEdge) -> Target<PanelId> {
     let columns = dock_columns(workspace, edge);
-    if columns.iter().any(|column| column.panels().any(|p| *p == PanelId::Toolbar)) {
-        return Target::at(PanelId::Toolbar, DockPlacement::column(true));
-    }
     match columns.first().and_then(|column| column.panels().next()) {
         Some(outer) => Target::at(*outer, DockPlacement::column(false)),
         None => Target::new_dock(edge),
@@ -367,12 +317,6 @@ pub(crate) struct DockSpecs {
     tools_title: String,
     /// Whether the Tools panel shows its footer bar.
     tools_footer: bool,
-    /// The toolbar's title.
-    toolbar_title: String,
-    /// The number of cells of the toolbar's rail.
-    toolbar_cells: usize,
-    /// Maximum body height for a toolbar docked across the page. The dock adds its strip allowance.
-    toolbar_body_height: Option<f32>,
     /// The page area's title.
     document_title: String,
 }
@@ -398,9 +342,6 @@ impl DockSpecs {
             replies: replies.map(|replies| crate::i18n::trn(crate::i18n::current(), replies as u64, "{n} reply", "{n} replies")),
             tools_title: tools_title.to_owned(),
             tools_footer: !calc_order && super::tools::has_footer(app),
-            toolbar_title: tl!("Toolbar").to_string(),
-            toolbar_cells: crate::hotbar::rail_cells(app),
-            toolbar_body_height: None,
             document_title: crate::i18n::t("Document").to_owned(),
         }
     }
@@ -410,13 +351,8 @@ impl PanelSpecs<PanelId> for DockSpecs {
     fn spec(&self, panel: &PanelId) -> PanelSpec {
         let command = CommandRef::with_params("view.panel", json!({ "panel": panel.name() }));
         match panel {
-            PanelId::Toolbar => {
-                let spec = crate::hotbar::panel_spec(&self.toolbar_title, self.toolbar_cells);
-                match self.toolbar_body_height {
-                    Some(height) => spec.limits(SizeLimits::at_most(egui::vec2(SizeLimits::BOUND, height))),
-                    None => spec,
-                }
-            }
+            // The floating toolbar is gone; a layout still carrying it keeps a plain, hidden spec.
+            PanelId::Toolbar => PanelSpec::new(tl!("Toolbar").to_string()),
             PanelId::Document => PanelSpec::new(self.document_title.clone()).canvas(),
             PanelId::Tools => {
                 let spec = PanelSpec::new(self.tools_title.clone()).command(command);
@@ -445,20 +381,8 @@ impl PanelSpecs<PanelId> for DockSpecs {
 }
 
 /// Reads the specs' inputs from the app, moving the specs' revision only when one changed.
-fn refresh_specs(app: &mut PdfCraftApp, ui: &Ui) {
-    let mut specs = DockSpecs::of(app);
-    let layout = app.dock.layout();
-    if let Some(PanelPlace::Node(path)) = layout.place(&PanelId::Toolbar)
-        && let Some((_, parent)) = path.split_last()
-        && let Some(Node::Split { axis: Axis::Y, .. }) = layout.root.as_ref().and_then(|root| node_at(root, parent))
-    {
-        // A top/bottom edge drop starts with a quarter of the page. Cap that frame at the
-        // height of the wrapped tools, footer and grip, including for already saved layouts.
-        let width = app.hotbar.layout_width.unwrap_or(ui.available_width()).max(1.0);
-        let sizes = DockSizes::of_scope(ui);
-        let measured = crate::hotbar::measure_rail(app, ui, width);
-        specs.toolbar_body_height = Some((measured + sizes.grip - sizes.strip).max(0.0));
-    }
+fn refresh_specs(app: &mut PdfCraftApp, _ui: &Ui) {
+    let specs = DockSpecs::of(app);
     if *app.dock_specs != specs {
         *app.dock_specs = specs;
     }
@@ -476,14 +400,14 @@ impl DockPanels<PanelId> for Panels<'_> {
         }
     }
 
-    fn rail_footer(&mut self, _: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
-        crate::chrome::view_rail::show(self.app, ui);
+    fn rail_footer(&mut self, _: &PanelId, _: &mut Ui, _: &mut BodyCx<'_>) {
+        // 自用 fork: View Rail 并入了 Mode Bar，dock 的 rail footer 不再显示任何内容。
     }
 
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, cx: &mut BodyCx<'_>) {
         match panel {
             PanelId::Tools => crate::panels::left_panel(self.app, ui),
-            // The rail and the page area are their groups' `group_view`.
+            // The page area is its group's `group_view`.
             PanelId::Toolbar | PanelId::Document => {}
             side => {
                 if let Some(side) = side.side() {
@@ -495,15 +419,6 @@ impl DockPanels<PanelId> for Panels<'_> {
 
     fn group_view(&mut self, panels: &[PanelId], _active: usize, ui: &mut Ui, at: GroupAt, _cx: &mut BodyCx<'_>) -> Option<f32> {
         match at {
-            GroupAt::Measure(width) if panels.contains(&PanelId::Toolbar) => Some(crate::hotbar::measure_rail(self.app, ui, width)),
-            GroupAt::Show(rect) if panels.contains(&PanelId::Toolbar) => {
-                if self.app.hotbar.layout_width != Some(rect.width()) {
-                    self.app.hotbar.layout_width = Some(rect.width());
-                    ui.ctx().request_repaint();
-                }
-                crate::hotbar::show_rail(self.app, ui);
-                Some(rect.height())
-            }
             GroupAt::Show(rect) if panels.contains(&PanelId::Document) => {
                 document_view(self.app, ui, rect);
                 Some(rect.height())
@@ -616,13 +531,10 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     let read = app.mode == Mode::Read;
     // The expanded All tools view covers the panels but keeps the rail.
     let expanded = app.mode == Mode::AllTools && app.all_tools_full;
-    // Full screen shows the document alone, and a document can hide the toolbars, the menu and the panels around it
+    // Full screen shows the document alone, and a document can hide the menu and the panels around it
     // in its tab (ISO 32000-2 Table 147); the tab strip stays, and F8 brings the rest back (`viewer_prefs`).
     let bare = app.full_screen_document() || app.hidden_interface().window_ui;
-    let organizing = app.active_ids().and_then(|(index, _)| app.views.get(index)).is_some_and(|view| view.organize);
-    let toolbar = active && !app.hotbar_hidden() && !organizing && !expanded;
     let anchor = rail_anchor(app);
-    keep_toolbar_in_the_margin(app);
     fit_tools_to_window(app, ui);
     refresh_specs(app, ui);
     let workspace = Arc::clone(&app.dock);
@@ -637,19 +549,19 @@ pub fn dock(app: &mut PdfCraftApp, ui: &mut Ui) {
     };
     let inset = app.notice_inset;
     // The specs leave the app while its panels borrow it, and come back with their revision.
-    // Home and Combine have no side panel and no toolbar, and Read mode hides the tools and the quick toolbar, not the
-    // navigation panels. A document that hides the window controls keeps the quick toolbar on its pages; full screen
-    // hides it (`hotbar_hidden`), and so does the expanded All tools view, which takes the pages' place.
+    // Home and Combine have no side panel, and Read mode hides the tools, not the
+    // navigation panels.
     let shown = |panel: &PanelId| match panel {
         PanelId::Document => true,
-        PanelId::Toolbar => toolbar,
+        // 自用 fork: the floating toolbar is gone; a layout still carrying it stays hidden.
+        PanelId::Toolbar => false,
         _ if bare => false,
         PanelId::Tools => !read && !expanded,
         _ => active && !expanded && listed(panel),
     };
     // The panels shown, as the set the dock keeps; its revision moves only when the set changes.
     let keep: BTreeSet<PanelKey> =
-        [PanelId::Tools, PanelId::Toolbar, PanelId::Document].iter().chain(SIDE.iter()).filter(|panel| shown(panel)).map(PanelKey::of).collect();
+        [PanelId::Tools, PanelId::Document].iter().chain(SIDE.iter()).filter(|panel| shown(panel)).map(PanelKey::of).collect();
     if *app.dock_shown != keep {
         *app.dock_shown = keep;
     }
@@ -726,12 +638,11 @@ fn show_panel(app: &mut PdfCraftApp, panel: PanelId, visible: bool) -> Result<()
 /// expands the column with it in front, hiding it collapses the column to its icons. One closed from its tab comes
 /// back to its recorded place first.
 fn set_shown(workspace: &mut Workspace<PanelId>, panel: PanelId, visible: bool) -> Result<(), DockError> {
-    let fallback = (panel != PanelId::Toolbar && workspace.layout().contains(&PanelId::Toolbar)).then_some(PanelId::Toolbar);
     if panel.side().is_none() {
-        return workspace.set_visible(panel, visible, fallback, false, permissions);
+        return workspace.set_visible(panel, visible, None, false, permissions);
     }
     if visible {
-        workspace.set_visible(panel, true, fallback, false, permissions)?;
+        workspace.set_visible(panel, true, None, false, permissions)?;
         return workspace.apply(Action::set_iconic(panel, false), false, permissions).map(drop);
     }
     if workspace.layout().panel_state(&panel) != PanelState::Front {
@@ -765,22 +676,12 @@ fn move_to_edge(app: &mut PdfCraftApp, panel: PanelId, edge: DockEdge) -> Result
     if edge_of(&app.dock, panel) == Some(edge) {
         return Ok(());
     }
-    let to = if SIDE.contains(&panel) && edge_of(&app.dock, PanelId::Toolbar) == Some(edge) {
-        Target::at(PanelId::Toolbar, DockPlacement::column(false))
-    } else {
-        edge_target(&app.dock, edge)
-    };
+    let to = edge_target(&app.dock, edge);
     Arc::make_mut(&mut app.dock).apply(Action::move_column(panel, to), false, permissions).map(drop).map_err(|_| refused())
 }
 
-/// Puts the rail, and the side panels that share its edge, on `side`.
+/// Sets which edge the navigation rail docks to; leaves the side panels where they are.
 pub(crate) fn set_rail_side(app: &mut PdfCraftApp, side: DockSide) -> Result<(), String> {
-    let edge = rail_edge(side);
-    for panel in [PanelId::Toolbar].into_iter().chain(SIDE) {
-        if app.dock.layout().contains(&panel) {
-            move_to_edge(app, panel, edge)?;
-        }
-    }
     app.rail_side = side;
     Ok(())
 }
@@ -1084,12 +985,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn new_workspace_floats_the_toolbar() {
+    fn new_workspace_has_no_floating_toolbar() {
         for side in [DockSide::Start, DockSide::End] {
             let workspace = default_workspace(side);
             assert!(workspace.layout().validate().is_ok());
             assert_eq!(edge_of(&workspace, PanelId::Toolbar), None);
-            assert!(workspace.layout().floating.iter().any(|window| window.contains(&PanelId::Toolbar)));
+            assert!(!workspace.layout().floating.iter().any(|window| window.contains(&PanelId::Toolbar)));
         }
     }
 
@@ -1241,23 +1142,6 @@ mod tests {
         });
         h.run_steps(6);
         h
-    }
-
-    fn toolbar_x(h: &Harness<'static, PdfCraftApp>) -> f32 {
-        h.state().dock.layout().floating.iter().find(|window| window.contains(&PanelId::Toolbar)).map_or(f32::NAN, |window| window.rect.min.x)
-    }
-
-    /// L-310: the floating quick toolbar stays in the page area's left margin: closing the Tools pane carries it to the
-    /// window's start with the page area, and opening the pane puts it back beside the pane, never over the page text.
-    #[test]
-    fn the_toolbar_follows_the_page_areas_left_edge() {
-        let mut closed = harness(|app| app.set_left_open(false));
-        assert!(toolbar_x(&closed) < TOOLS_WIDTH * 0.5, "left closed: the toolbar at {}", toolbar_x(&closed));
-        closed.state_mut().set_left_open(true);
-        closed.run_steps(4);
-        assert!(toolbar_x(&closed) > closed.state().default_tools_width, "left open again: the toolbar at {}", toolbar_x(&closed));
-        let open = harness(|_| {});
-        assert!(toolbar_x(&open) > open.state().default_tools_width, "the default arrangement keeps the toolbar beside the Tools pane");
     }
 
     fn tools_x(h: &Harness<'static, PdfCraftApp>) -> f32 {

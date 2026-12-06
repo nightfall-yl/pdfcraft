@@ -16,8 +16,14 @@ use pdfcraft_engine::catalog::{Availability, TOOL_GROUPS};
 
 use crate::{Mode, PdfCraftApp};
 
-/// The modes the strip offers. Read is a View command, not a tab.
-const MODES: [(Mode, &str); 4] = [(Mode::AllTools, "All tools"), (Mode::Edit, "Edit"), (Mode::Convert, "Convert"), (Mode::Sign, "E-Sign")];
+/// The modes the strip offers; Read last, labelled 阅读模式 (自用 fork).
+const MODES: [(Mode, &str); 5] = [
+    (Mode::AllTools, "All tools"),
+    (Mode::Edit, "Edit"),
+    (Mode::Convert, "Convert"),
+    (Mode::Sign, "E-Sign"),
+    (Mode::Read, "Reading mode"),
+];
 
 /// The mode labels, keyed by position.
 struct ModeTabs;
@@ -46,10 +52,13 @@ impl ItemSource<usize> for ModeTabs {}
 pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let hidden = app.hidden_interface();
     let menus = app.native_menu.is_none() && !hidden.menubar;
+    // 自用 fork: View Rail 并入 Mode Bar — the trailing strip and the rail cluster each need the
+    // app, so the two `Bar` closures share it through a `RefCell` (they run one after the other).
+    let app = std::cell::RefCell::new(&mut *app);
     Row::new().show(ui, |ui, _| {
         if menus {
             // The mode bar insets its controls by the control pad. Give the menu titles the same inset.
-            Row::new().pad(Pad::Control).show(ui, |ui, _| app.menu_bar_ui(ui));
+            Row::new().pad(Pad::Control).show(ui, |ui, _| app.borrow_mut().menu_bar_ui(ui));
         }
         // Production replaces the search field with its icon when the field cannot keep its minimum width.
         let compact_search = ui.available_width() < 140.0 + 116.0;
@@ -58,22 +67,36 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         let document_buttons = ui.available_width() >= 200.0;
         // A tab shows its tools panel. With the panel closed, no tab is selected, so the
         // framework can select the same workspace again by pointer, keyboard, or accessibility.
-        let shown = MODES.iter().position(|(mode, _)| app.left_open() && *mode == app.mode);
+        let shown = {
+            let app = app.borrow();
+            app.left_open().then(|| MODES.iter().position(|(mode, _)| *mode == app.mode)).flatten()
+        };
         Bar::new(tl!("Modes"), BarKind::Tool)
             .trailing(|ui, _| {
                 if hidden.toolbar {
                     return;
                 }
+                // 自用 fork: the document buttons, then the view rail, then the search last.
+                if document_buttons {
+                    let mut app = app.borrow_mut();
+                    let app: &mut PdfCraftApp = &mut app;
+                    IconButton::command(IconId::new("info"), "file.properties").show(ui);
+                    IconButton::command(IconId::new("save"), "file.save").show(ui);
+                    IconButton::command(IconId::new("printer"), "print.dialog").show(ui);
+                    ui.add_space(4.0);
+                    super::view_rail::mode_bar_cluster(app, ui);
+                    ui.add_space(4.0);
+                    // 自用 fork: the custom tools and their gear, before the search (which stays last).
+                    // 主页（没有打开的文档）不显示它们：芯片是文档命令，齿轮只用来编辑这一条。
+                    if app.active.is_some() {
+                        super::mode_tools::cluster(app, ui);
+                    }
+                    ui.add_space(4.0);
+                }
                 if compact_search {
                     IconButton::command(IconId::new("search"), "view.palette").label(tl!("Find tools and commands")).show(ui);
                 } else {
                     CommandSearch::new("view.palette", tl!("Find tools and commands")).show(ui);
-                }
-                // Production puts the search first and the document buttons at the right edge.
-                if document_buttons {
-                    IconButton::command(IconId::new("info"), "file.properties").show(ui);
-                    IconButton::command(IconId::new("save"), "file.save").show(ui);
-                    IconButton::command(IconId::new("printer"), "print.dialog").show(ui);
                 }
             })
             .show(ui, |ui, _| {
@@ -92,11 +115,12 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     if let CollectionEvent::Selection(SelectionChange::Set(keys)) = event
                         && let Some((mode, _)) = keys.last().and_then(|at| MODES.get(*at))
                     {
-                        app.switch_mode(ui.ctx(), *mode, true);
+                        app.borrow_mut().switch_mode(ui.ctx(), *mode, true);
                     }
                 }
             });
     });
+    let app = app.into_inner();
     if app.palette_open {
         let ctx = ui.ctx().clone();
         let entries = palette_entries(app, &ctx);

@@ -19,4 +19,8 @@ AWS_LC_SYS_CFLAGS = "-DBORINGSSL_NO_STATIC_INITIALIZER"
 # embeds a craft-fonts checkout next to this repository when there is one. A `CRAFT_FONTS_DIR`
 # already in the environment wins (CI sets its own), and a missing checkout only gives the
 # "building without craft-fonts" warning.
-CRAFT_FONTS_DIR = { value = "../craft-fonts", relative = true }
+CRAFT_FONTS_DIR = { value = "craft-fonts", relative = true }
+
+# The craft-i18n checkout that embeds interface translation catalogs into the binary
+# (`crates/ui-egui/build.rs`). Without it the build is English only.
+CRAFT_I18N_DIR = { value = "craft-i18n", relative = true }
