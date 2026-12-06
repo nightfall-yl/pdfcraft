@@ -45,7 +45,6 @@ mod window;
 pub(crate) use metal_fullscreen::MetalFullscreen;
 
 pub(crate) use clipboard::{ObjectClipMark, copy_refused, print_refused};
-pub(crate) use control::AgentInput;
 pub(crate) use files::same_file;
 pub(crate) use prefs::{MAX_AUTHOR_CHARS, date_text_for_pdf};
 
@@ -180,8 +179,6 @@ impl PdfCraftApp {
     pub fn with_intake(ctx: &egui::Context, intake: FileIntake) -> Self {
         let services = AppServices::system(ctx, intake);
         let (files, panels) = craft::dialogs::service::FileService::new(services.wake.clone());
-        // An agent's request in the open window reaches only the agent folders, also through the window's own saves.
-        let files = crate::confined_files::ConfinedFiles::new(Arc::new(files));
         let host = Host::builder(APP_INFO).files(Arc::new(files)).i18n(i18n::host_catalogs()).build();
         let mut app = Self::with_host(Arc::new(host), services);
         app.file_panels = Some(panels);
@@ -510,12 +507,6 @@ impl PdfCraftApp {
             #[cfg(not(target_arch = "wasm32"))]
             control_server: None,
             control_epoch: 0,
-            #[cfg(not(target_arch = "wasm32"))]
-            agents: None,
-            agent_guard: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            agent_folders: None,
-            agent_input: None,
             bookmark_clipboard: None,
             word_count_options: Default::default(),
             printer_marks_draft: Default::default(),
@@ -768,9 +759,7 @@ impl PdfCraftApp {
 impl eframe::App for PdfCraftApp {
     /// The runtime's fired commands and this frame's root values, before egui reads the input.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        // The commands the keys and clicks an agent queued fire here, held to its folders.
-        let scope = self.agent_scope();
-        crate::agent_scope::confine(scope.as_ref(), || self.prepare_raw_input(ctx, raw));
+        self.prepare_raw_input(ctx, raw);
     }
 
     /// The preferences go to the settings store, which writes them when they changed.
@@ -802,8 +791,7 @@ impl eframe::App for PdfCraftApp {
         self.begin_logic();
         #[cfg(not(target_arch = "wasm32"))]
         self.update_logic(ctx);
-        let scope = self.agent_scope();
-        crate::agent_scope::confine(scope.as_ref(), || self.guarded_frame(ctx, |app| app.logic_unguarded(ctx)));
+        self.guarded_frame(ctx, |app| app.logic_unguarded(ctx));
         self.run_close_path(ctx);
     }
 
@@ -821,9 +809,7 @@ impl eframe::App for PdfCraftApp {
             panels.pump_with(&mut self.dialogs, Some(&*frame));
         }
         let ctx = ui.ctx().clone();
-        let scope = self.agent_scope();
-        crate::agent_scope::confine(scope.as_ref(), || self.guarded_frame(&ctx, |app| app.ui_unguarded(ui)));
-        self.settle_agent_input(&ctx);
+        self.guarded_frame(&ctx, |app| app.ui_unguarded(ui));
         self.end_ui();
         if !self.frame_panicked
             && let Some(start) = self.startup_time.take()
