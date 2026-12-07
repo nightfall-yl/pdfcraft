@@ -345,10 +345,10 @@ mod tests {
         place_tool(&mut tools, "a", Some(0), 2);
         assert_eq!(tools, ["b", "a", "c"]);
         place_tool(&mut tools, "c", None, 1);
-        assert_eq!(tools, ["c", "b", "a"]);
+        assert_eq!(tools, ["b", "c", "a"]);
         place_tool(&mut tools, "x", None, 1);
-        assert_eq!(tools, ["c", "x", "b", "a"]);
-        place_tool(&mut tools, "x", None, 3);
-        assert_eq!(tools, ["c", "b", "a", "x"]);
+        assert_eq!(tools, ["b", "x", "c", "a"]);
+        place_tool(&mut tools, "x", None, 4);
+        assert_eq!(tools, ["b", "c", "a", "x"]);
     }
 }

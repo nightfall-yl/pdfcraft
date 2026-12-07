@@ -216,11 +216,12 @@ impl Recent {
     pub const KEY: &'static str = "recent";
 }
 
-/// The document hotbar's tools.
+/// The document hotbar's tools, and the Mode Bar's custom tools.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Hotbar {
     pub tools: Option<Vec<String>>,
+    pub mode_tools: Option<Vec<String>>,
 }
 
 impl Hotbar {
@@ -728,7 +729,7 @@ pub fn import_json(text: &str) -> (PdfCraftSettings, Vec<SectionError>) {
         Some(legacy) if legacy.is_object() => Some(crate::hotbar::migrate_legacy(legacy).0),
         _ => None,
     };
-    let hotbar = Hotbar { tools: hotbar_tools };
+    let hotbar = Hotbar { tools: hotbar_tools, mode_tools: None };
 
     let dock = {
         let r = Reader::new(&root, Dock::KEY, &mut errors);

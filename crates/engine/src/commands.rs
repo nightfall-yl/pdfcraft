@@ -256,12 +256,13 @@ pub const COMMANDS: &[CommandSpec] = &[
     c("view.full_screen", "Full screen mode", VIEW, Some(Shortcut::cmd("L")), Document, "maximize"),
     // The window fills the screen and keeps its menu bar and panels (#7954): F11, as in browsers
     // and most desktop apps. macOS keeps its own ⌃⌘F and green button, so F11 stays unbound there.
+    // Self fork: removed from the View menu; the command stays runnable by its chord and automation.
     CommandSpec {
         shortcut_on_mac: false,
         ..c(
             "view.full_screen_with_menu_bar",
             "Full screen mode with menu bar",
-            VIEW,
+            None,
             Some(Shortcut { command: false, shift: false, mac_ctrl: false, key: "F11" }),
             Nothing,
             "monitor",
