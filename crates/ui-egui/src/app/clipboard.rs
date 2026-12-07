@@ -292,6 +292,11 @@ impl PdfCraftApp {
             self.notify_tr("The clipboard holds no comments");
             return false;
         };
+        let current = view.current;
+        let in_place = doc.info.pages.get(current).is_some_and(|p| {
+            let [x0, y0, x1, y1] = p.crop.map(f64::from);
+            bounds[0] >= x0.min(x1) && bounds[1] >= y0.min(y1) && bounds[2] <= x0.max(x1) && bounds[3] <= y0.max(y1)
+        }) && !pdfcraft_engine::comment_pages(&xfdf).contains(&current);
         match at {
             Some((page, [x, y])) => {
                 let offset = [x - (bounds[0] + bounds[2]) / 2.0, y - (bounds[1] + bounds[3]) / 2.0];
