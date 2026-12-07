@@ -55,9 +55,8 @@ pub(crate) fn mode_bar_cluster(app: &mut PdfCraftApp, ui: &mut Ui) {
     IconButton::command(IconId::new("maximize_2"), "view.fit_toggle").label(crate::commands::control_label("view.fit_toggle")).show(ui);
     // 自用 fork: 单页/双页视图切换 — 标签显示当前状态，单击切换（默认单页）。
     let two_up = view.view.display == crate::canvas::PageDisplay::TwoUp;
-    let layout = IconButton::new(IconId::new("columns-2"))
-        .label(crate::i18n::t(if two_up { "Two-page view" } else { "Single page" }).to_string())
-        .show(ui);
+    let layout =
+        IconButton::new(IconId::new("columns-2")).label(crate::i18n::t(if two_up { "Two-page view" } else { "Single page" }).to_string()).show(ui);
     if layout.clicked() {
         view.view.display = if two_up { crate::canvas::PageDisplay::Single } else { crate::canvas::PageDisplay::TwoUp };
         let page = view.current();

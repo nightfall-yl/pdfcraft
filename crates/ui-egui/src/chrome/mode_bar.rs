@@ -17,13 +17,8 @@ use pdfcraft_engine::catalog::{Availability, TOOL_GROUPS};
 use crate::{Mode, PdfCraftApp};
 
 /// The modes the strip offers; Read last, labelled 阅读模式 (自用 fork).
-const MODES: [(Mode, &str); 5] = [
-    (Mode::AllTools, "All tools"),
-    (Mode::Edit, "Edit"),
-    (Mode::Convert, "Convert"),
-    (Mode::Sign, "E-Sign"),
-    (Mode::Read, "Reading mode"),
-];
+const MODES: [(Mode, &str); 5] =
+    [(Mode::AllTools, "All tools"), (Mode::Edit, "Edit"), (Mode::Convert, "Convert"), (Mode::Sign, "E-Sign"), (Mode::Read, "Reading mode")];
 
 /// The mode labels, keyed by position.
 struct ModeTabs;

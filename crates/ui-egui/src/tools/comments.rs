@@ -50,7 +50,7 @@ pub(crate) use geometry::page_rotation;
 pub(crate) use geometry::snapped_caret;
 pub use geometry::{drawn_text_box_rect, snug_text_box_rect, text_box_rect};
 pub use menu::CanvasAction;
-pub(crate) use menu::{CommentMenuCx, MenuRights, context_rows, popover_from, quick_bar_controls};
+pub(crate) use menu::{CommentMenuCx, MenuRights, context_rows};
 pub(crate) use overlay::{Hover, show};
 pub(crate) use popups::note_popups;
 pub(crate) use state::PageCx;
@@ -477,15 +477,6 @@ impl CommentPrefs {
         if let Some((_, s)) = self.styles.iter_mut().find(|(t, _)| *t == tool) {
             *s = style;
         }
-    }
-}
-
-/// Whether `tool` makes comments like `a`. Arrows are saved as plain Line annotations with an
-/// ending, so the Line and Arrow tools both match a line.
-pub(crate) fn made_by(a: &Annotation, tool: CommentTool) -> bool {
-    match tool_for(a) {
-        Some(CommentTool::Line) => matches!(tool, CommentTool::Line | CommentTool::Arrow),
-        made => made == Some(tool),
     }
 }
 

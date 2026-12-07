@@ -49,7 +49,7 @@ impl ModeTools {
 
 /// A chip's press, waiting to grow into a drag.
 #[derive(Clone, Copy, Debug)]
-struct Press {
+pub(crate) struct Press {
     /// The chip's index.
     chip: usize,
     /// Where the press began.
@@ -58,7 +58,7 @@ struct Press {
 
 /// What a drag session the bar saw is doing, to tell a drop from a drag-out.
 #[derive(Clone, Debug, Default)]
-struct Watch {
+pub(crate) struct Watch {
     /// The payload of the session the last pass saw, with the pointer's place.
     last: Option<(ToolDrag, Option<Pos2>)>,
     /// A target took this session's drop (the bar, or the open drawer) — no removal then.
@@ -218,7 +218,7 @@ pub(crate) fn cluster(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             && let Some(id) = app.mode_tools.tools.get(pressed.chip)
         {
             let env = Env::of(ui);
-            let source = Id::new(("mode-tools-chip", pressed.chip));
+            let source = Id::unique("mode-tools-chip");
             let payload = ToolDrag::rail(slot_of(pressed.chip), 0);
             drag::start(&ctx, source, &env.view(), Arc::new(payload), None, DragPreview::Badge(i18n::t(chip_label(id)).to_string().into()));
             press = None;
@@ -262,9 +262,8 @@ pub(crate) fn cluster(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             .opened_by(&gear.response);
         let out = drawer.show(ui);
         if !out.edits.is_empty() {
-            let had_remove = out.edits.iter().any(|edit| {
-                matches!(edit, ToolbarEdit::RemoveFrom { .. } | ToolbarEdit::Remove { .. } | ToolbarEdit::Reset)
-            });
+            let had_remove =
+                out.edits.iter().any(|edit| matches!(edit, ToolbarEdit::RemoveFrom { .. } | ToolbarEdit::Remove { .. } | ToolbarEdit::Reset));
             for edit in &out.edits {
                 apply_drawer_edit(&mut app.mode_tools.tools, edit);
             }
@@ -315,7 +314,6 @@ fn catalog_of(id: &str) -> Option<(&'static str, &'static str)> {
         .map(|item| (item.label, item.icon))
 }
 
-const PRESS: &str = "mode-tools-press";
 const DRAWER_OPEN: &str = "mode-tools-drawer-open";
 const ZONE: &str = "mode-tools-zone";
 

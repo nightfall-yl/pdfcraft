@@ -313,7 +313,6 @@ impl PdfCraftApp {
             left: LeftPanel::AllTools,
             last_right: RightPanel::Comments,
             notice_inset: 0.0,
-            toolbar_tools_open: true,
             default_tools_width: crate::panels::side_panels::TOOLS_WIDTH,
             right_before_read: None,
             comments_panel_closed: false,
@@ -635,11 +634,6 @@ impl PdfCraftApp {
             Some(today) => root.today(today),
             None => root,
         }
-    }
-
-    /// Read mode and full screen hide the hotbar (the quick tools), and its tools window with it.
-    pub(crate) fn hotbar_hidden(&self) -> bool {
-        self.mode == crate::Mode::Read || self.screen_mode.body_only()
     }
 
     /// The pages are covered, and no page key reaches them, a menu click's included: by a dialog or

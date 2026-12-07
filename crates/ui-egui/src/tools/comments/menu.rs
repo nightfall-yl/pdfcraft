@@ -1,18 +1,13 @@
-use craft::behavior::{IconId, Mixed};
-use craft::ui::buttons::{IconButton, ToggleButton};
-use craft::ui::choice::Swatch;
-use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Props as _, Show as _};
 use craft::ui::display::Divider;
-use craft::ui::form::SliderField;
 
 use craft::review::ui::annotate::AnnotateWords;
 use craft::ui::menu::{Menu, MenuItem};
-use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::requests::ColorRequest;
 
 // PLAN: `mod colours;` is declared in `tools/comments.rs` (pdf-comments-w7).
-use super::colours::{self, RecentColours, fill_choice, palette, to_srgba};
+use super::colours::{RecentColours, palette};
 use super::state::{Composer, ComposerKind};
 use super::{Annotation, CommentPrefs, CommentTool, DocInfo, DocView, Edit, ReviewState, Rgb, defaultable};
 
@@ -252,117 +247,4 @@ pub(crate) fn context_rows(ui: &mut egui::Ui, cx: CommentMenuCx<'_>) -> Option<C
         }
     }
     action
-}
-
-/// What the quick bar's controls reported this pass.
-#[derive(Default)]
-pub(crate) struct QuickBarPick {
-    /// The colour picked from a swatch, for the selected comments this tool made.
-    pub(crate) colour: Option<Rgb>,
-    /// The Other… cell of the colour or fill palette was activated: the caller opens the picker for it.
-    pub(crate) request: Option<ColorRequest>,
-}
-
-/// A control that opens a popover under it: `opener` draws the control, a click on it opens and closes the
-/// popover, and `body` fills it; a body that reports it is done (a choice that ends the popover's use) closes it. The
-/// popover's open flag is the opener's own, kept in the UI's memory. The framework runs `body` in each of its passes
-/// (sizing, then the one that takes input), so a body keeps what a pass picked rather than overwrite it with a later
-/// pass's nothing.
-pub(crate) fn popover_from(
-    ui: &mut egui::Ui,
-    label: &str,
-    opener: impl FnOnce(&mut egui::Ui) -> egui::Response,
-    mut body: impl FnMut(&mut egui::Ui) -> bool,
-) {
-    let resp = opener(ui);
-    let key = resp.id.with("popover-open");
-    let mut open = ui.memory(|m| m.data.get_temp::<bool>(key)).unwrap_or(false);
-    // A click by the pointer or by keyboard activation.
-    if craft::ui::contract::clicked(&resp) {
-        open = !open;
-    }
-    let mut done = false;
-    // The popover runs its body in a sizing pass and again in the pass that shows it.
-    Popover::new(label.to_string(), Bind::bound(&mut open)).opened_by(&resp).show(ui, |ui, _| {
-        done |= body(ui);
-    });
-    open &= !done;
-    ui.memory_mut(|m| m.data.insert_temp(key, open));
-}
-
-/// The comment tools' extra quick-bar controls: pin, colour, fill, opacity and thickness.
-pub(crate) fn quick_bar_controls(ui: &mut egui::Ui, tool: CommentTool, prefs: &mut CommentPrefs, recent: &RecentColours) -> QuickBarPick {
-    let style = prefs.style(tool);
-    let mut out = QuickBarPick::default();
-    let mut pinned = prefs.pinned;
-    ToggleButton::new(tl!("Keep tool selected"), Bind::bound(&mut pinned)).icon(IconId::new("pin")).icon_only().show(ui);
-    prefs.pinned = pinned;
-    popover_from(
-        ui,
-        tl!("Colour"),
-        |ui| Swatch::new(tl!("Colour"), colours::to_srgba(style.color)).show(ui).response,
-        |ui| {
-            let pick = palette(ui, tl!("Colour"), Some(style.color), "comment.tool.colour", recent);
-            if let Some(c) = pick.picked {
-                prefs.set_color(tool, c);
-                out.colour = Some(c);
-            }
-            if pick.request.is_some() {
-                out.request = pick.request;
-            }
-            false
-        },
-    );
-    if tool.has_fill() {
-        popover_from(
-            ui,
-            tl!("Fill colour"),
-            |ui| {
-                let label = if style.fill.is_some() { tl!("Fill colour") } else { tl!("Fill colour: none") };
-                Swatch::optional(label, Mixed::Same(style.fill.map(to_srgba))).show(ui).response
-            },
-            |ui| {
-                let pick = fill_choice(ui, style.fill, "comment.tool.fill", recent);
-                if let Some(f) = pick.choice {
-                    prefs.set_fill(tool, f);
-                }
-                if pick.request.is_some() {
-                    out.request = pick.request;
-                }
-                false
-            },
-        );
-    }
-    popover_from(
-        ui,
-        tl!("Opacity"),
-        |ui| IconButton::new(IconId::new("blend")).label(tl!("Opacity")).show(ui).response,
-        |ui| {
-            let mut percent = (style.opacity * 100.0).round();
-            let start = percent;
-            SliderField::new(tl!("Opacity"), Bind::bound(&mut percent), 10.0..=100.0).step(5.0).unit("%").show(ui);
-            if percent != start {
-                // The whole comment's: its fill and text take it too.
-                prefs.set_opacity(tool, percent / 100.0);
-                prefs.set_part_opacity(tool, None, None);
-            }
-            false
-        },
-    );
-    if tool.has_width() {
-        popover_from(
-            ui,
-            tl!("Line thickness"),
-            |ui| IconButton::new(IconId::new("adjustments")).label(tl!("Line thickness")).show(ui).response,
-            |ui| {
-                let mut w = style.width;
-                SliderField::new(tl!("Line thickness"), Bind::bound(&mut w), tool.min_width()..=super::MAX_LINE_WIDTH).step(0.5).unit("pt").show(ui);
-                if w != style.width {
-                    prefs.set_width(tool, w);
-                }
-                false
-            },
-        );
-    }
-    out
 }
