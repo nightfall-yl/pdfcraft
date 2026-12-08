@@ -735,11 +735,53 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     (Mode::Sign, "E-Sign"),
                     (Mode::Read, "Read mode"),
                 ];
-                // What the right side needs (three 32 px buttons, gaps) and the least search box worth showing.
+                // 自用 fork: 视图控件簇常驻模式条左段（页面导航 → 缩放 → 适合 → 单双页 → 旋转）。
+                // 窗口变窄时按 Acrobat 的 More options 方式收纳：搜索框先变成图标，模式标签随即
+                // 折叠腾位（省回 ~250 pt），五组控件再从右向左隐入省略号菜单（菜单里的控件照常可用）。
+                let has_doc = app.active.is_some();
+                let page_count = app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|doc| doc.info.pages.len()).unwrap_or(0);
                 let avail = ui.available_width();
                 let tabs_w: f32 = modes.iter().map(|(_, l)| widgets::mode_tab_width(ui, tl!(*l))).sum::<f32>() + 2.0 * (modes.len() as f32 - 1.0);
-                let inline_tabs = avail >= tabs_w + MODE_BAR_RIGHT + MODE_BAR_SEARCH_MIN;
-                if inline_tabs {
+                let current = modes.iter().find(|(m, _)| *m == app.mode).map_or("All tools", |(_, l)| *l);
+                let folded_w = widgets::mode_tab_width(ui, tl!(current)) + 20.0;
+                // 组宽度（组内 2 pt、组间 6 pt 间距）；余量按实际渲染计：簇前 10 pt、省略号 36 pt、
+                // 搜索与右侧组之间 12 pt——估算贴近渲染，「快靠近就折叠」的判定才不会迟到。
+                let nav_w = if has_doc {
+                    let total_w = ui.fonts_mut(|f| f.layout_no_wrap(page_count.to_string(), theme::regular(11.0), t.text).size().x);
+                    RAIL_FIELD_SIZE[0] + total_w + 66.0
+                } else {
+                    0.0
+                };
+                // 页面导航、缩放、适合页面/宽度、单双页、旋转——后三组各一个 32 px 按钮。
+                let included: Vec<f32> = if has_doc { vec![nav_w, 110.0, 32.0, 32.0, 32.0] } else { Vec::new() };
+                let mut visible = included.len();
+                let mut search_box = true;
+                let mut fold = false;
+                loop {
+                    let groups_w = if visible > 0 { included[..visible].iter().sum::<f32>() + (visible - 1) as f32 * 6.0 } else { 0.0 };
+                    let dots_w = if visible < included.len() { 36.0 } else { 0.0 };
+                    let w = if fold { folded_w } else { tabs_w }
+                        + 10.0
+                        + groups_w
+                        + dots_w
+                        + MODE_BAR_RIGHT
+                        + 12.0
+                        + if search_box { MODE_BAR_SEARCH_MIN } else { 36.0 };
+                    if w <= avail {
+                        break;
+                    }
+                    // 收纳顺序：搜索框变图标 → 模式标签折叠 → 五组从右向左隐入省略号。
+                    if search_box {
+                        search_box = false;
+                    } else if !fold {
+                        fold = true;
+                    } else if visible > 0 {
+                        visible -= 1;
+                    } else {
+                        break;
+                    }
+                }
+                if !fold {
                     for (mode, label) in modes {
                         if widgets::mode_tab(ui, tl!(label), app.mode == mode).clicked() {
                             app.switch_mode(mode, true);
@@ -747,7 +789,7 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     }
                 } else {
                     // Narrow window: the modes fold into one menu named after the current one.
-                    let current = tl!(modes.iter().find(|(m, _)| *m == app.mode).map_or("All tools", |(_, l)| *l));
+                    let current = tl!(current);
                     let resp = widgets::ghost_button(ui, "chevron-down", current);
                     egui::Popup::menu(&resp).show(|ui| {
                         ui.set_min_width(160.0);
@@ -758,14 +800,73 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                         }
                     });
                 }
+                // 簇居左：紧跟模式标签（页面导航 → 缩放 → 适合 → 单双页 → 旋转 → 省略号）。簇里全
+                // 是 view 级动作，view 的借用收在这个块里；单双页切换的命令出块后再执行。
+                let mut picked_layout = None;
+                if has_doc && let Some(view) = app.active.and_then(|i| app.views.get_mut(i)) {
+                    ui.add_space(8.0);
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if visible > 0 {
+                            mode_bar_nav_group(ui, &t, view, page_count);
+                        }
+                        if visible > 1 {
+                            ui.add_space(4.0);
+                            mode_bar_zoom_group(ui, &t, view);
+                        }
+                        if visible > 2 {
+                            ui.add_space(4.0);
+                            mode_bar_fit_button(ui, view);
+                        }
+                        if visible > 3 {
+                            ui.add_space(4.0);
+                            mode_bar_layout_toggle(ui, view, &mut picked_layout);
+                        }
+                        if visible > 4 {
+                            ui.add_space(4.0);
+                            mode_bar_rotate_button(ui, view);
+                        }
+                        // 省略号菜单：被隐藏的组在这里照常可用（Acrobat 的 More options 方式）。
+                        if visible < included.len() {
+                            ui.add_space(4.0);
+                            let resp = icons::button(ui, "ellipsis", 30.0, false, tl!("More view controls"));
+                            egui::Popup::menu(&resp).show(|ui| {
+                                ui.set_min_width(250.0);
+                                ui.spacing_mut().item_spacing.y = 6.0;
+                                if visible < 1 {
+                                    mode_bar_nav_group(ui, &t, view, page_count);
+                                    ui.separator();
+                                }
+                                if visible < 2 {
+                                    mode_bar_zoom_group(ui, &t, view);
+                                    ui.separator();
+                                }
+                                if visible < 3 {
+                                    mode_bar_fit_button(ui, view);
+                                    ui.separator();
+                                }
+                                if visible < 4 {
+                                    mode_bar_layout_toggle(ui, view, &mut picked_layout);
+                                    ui.separator();
+                                }
+                                if visible < 5 {
+                                    mode_bar_rotate_button(ui, view);
+                                }
+                            });
+                        }
+                    });
+                }
+                if let Some(id) = picked_layout {
+                    app.execute(id);
+                }
+                // 行尾（从右向左）：搜索、保存、属性、打印。
+                let may_print = !has_doc || pdfcraft_engine::commands::command("print.dialog").is_some_and(|c| app.command_enabled(c));
                 let left = ui.available_width();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    let has_doc = app.active.is_some();
                     ui.add_enabled_ui(has_doc, |ui| {
                         let tip = crate::commands::command_tip(ui.ctx(), tl!("Print ({key})"), "print.dialog");
                         // A document that forbids printing says so here, before the dialog (#2669).
-                        let may_print = !has_doc || pdfcraft_engine::commands::command("print.dialog").is_some_and(|c| app.command_enabled(c));
                         let mut print = ui.add_enabled_ui(may_print, |ui| icons::button(ui, "printer", 32.0, false, &tip)).inner;
                         if !may_print {
                             print = print.on_disabled_hover_text(crate::print_refused());
@@ -784,18 +885,145 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                     });
                     ui.add_space(8.0);
                     let search_w = (left - MODE_BAR_RIGHT).clamp(0.0, 260.0);
-                    let opened = if search_w >= MODE_BAR_SEARCH_MIN {
-                        widgets::search_box(ui, tl!("Find tools and commands"), search_w).clicked()
-                    } else {
+                    if search_box && search_w >= MODE_BAR_SEARCH_MIN {
+                        if widgets::search_box(ui, tl!("Find tools and commands"), search_w).clicked() {
+                            app.palette_open = true;
+                        }
+                    } else if icons::button(ui, "search", 32.0, false, tl!("Find tools and commands")).clicked() {
                         // Too narrow for the field: a button opens the same command search.
-                        icons::button(ui, "search", 32.0, false, tl!("Find tools and commands")).clicked()
-                    };
-                    if opened {
                         app.palette_open = true;
                     }
                 });
             });
         });
+}
+
+/// A boxed field bound to `view`'s zoom: type a percentage and press Enter to apply. The rail
+/// (vertical) and the mode bar (horizontal) each show one; each keeps its own draft under `id`.
+fn zoom_field(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView, id: egui::Id) {
+    let draft = id.with("draft");
+    let mut typed = ui.data(|d| d.get_temp::<String>(draft)).unwrap_or_else(|| format!("{:.0}%", view.zoom * 100.0));
+    let edit = egui::TextEdit::singleline(&mut typed)
+        .id(id)
+        .align(egui::Align2::CENTER_CENTER)
+        .font(theme::medium(12.0))
+        .text_color(t.text)
+        .frame(egui::Frame::NONE)
+        .margin(RAIL_FIELD_MARGIN);
+    let r = rail_field(ui, t, edit).on_hover_text(tl!("Zoom — type a percentage and press Enter"));
+    ui.ctx().accesskit_node_builder(id, |node| node.set_label(tl!("Zoom")));
+    if r.gained_focus() {
+        let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(typed.chars().count()));
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+    }
+    if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(draft, typed.clone()));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(draft));
+        if r.lost_focus()
+            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+            && let Some(zoom) = DocView::parse_zoom_percent(&typed)
+        {
+            view.set_zoom(zoom);
+        }
+    }
+}
+
+/// The mode bar's page navigation group (fork: physical page numbers only): the two step buttons
+/// and then the page box with the total. It shares `view.page_input` with the rail's field, so the
+/// rail's idle reset also waits for this field to lose focus.
+fn mode_bar_nav_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView, page_count: usize) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let physical: Vec<String> = (1..=page_count).map(|p| p.to_string()).collect();
+        let input_id = view.page_input_id().with("modebar");
+        // Consume replacement selection once, including when the editor has lost focus (the rail
+        // does the same for its own field, and the two fields never show together).
+        let reselect = std::mem::take(&mut view.page_input_reselect);
+        // Navigation updates the idle display, never text being typed in (the rail does the same).
+        if !ui.memory(|m| m.has_focus(input_id)) {
+            view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
+            if reselect {
+                // The replacement changed the label while egui retained the editor's cursor.
+                let mut state = egui::TextEdit::load_state(ui.ctx(), input_id).unwrap_or_default();
+                let end = egui::text::CCursor::new(view.page_input.chars().count());
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+                state.store(ui.ctx(), input_id);
+            }
+        }
+        let shown = if view.current < page_count { view.current + 1 } else { page_count };
+        let of = crate::i18n::fmt(tl!("Page {p} of {n}"), &[("p", &shown.to_string()), ("n", &page_count.to_string())]);
+        if icons::button(ui, "chevron-down", 30.0, false, tl!("Next page")).clicked() {
+            view.step_page(true);
+        }
+        if icons::button(ui, "chevron-up", 30.0, false, tl!("Previous page")).clicked() {
+            view.step_page(false);
+        }
+        let edit = egui::TextEdit::singleline(&mut view.page_input)
+            .id(input_id)
+            .align(egui::Align2::CENTER_CENTER)
+            .font(theme::medium(12.0))
+            .frame(egui::Frame::NONE)
+            .margin(RAIL_FIELD_MARGIN);
+        let r = rail_field(ui, t, edit)
+            .on_hover_text(tl!("Current page — type a page number or label (such as iv) and press Enter"))
+            .accessible_name(tl!("Current page"));
+        if r.lost_focus() {
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                // 自用 fork: 只按物理页号跳转，不再匹配文档自带的页码标签。
+                let typed = view.page_input.clone();
+                view.go_to_typed(&typed, &physical);
+            }
+            view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
+        }
+        ui.label(egui::RichText::new(page_count.to_string()).font(theme::regular(11.0)).color(t.text_muted)).on_hover_text(of);
+    });
+}
+
+/// The mode bar's zoom group: the percentage box, then zoom out and zoom in.
+fn mode_bar_zoom_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        zoom_field(ui, t, view, egui::Id::unique("modebar-zoom"));
+        let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom out ({key})"), crate::commands::ZOOM_OUT);
+        if icons::button(ui, "zoom-out", 32.0, false, &tip).clicked() {
+            view.zoom_step(false);
+        }
+        let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom in ({key})"), crate::commands::ZOOM_IN);
+        if icons::button(ui, "zoom-in", 32.0, false, &tip).clicked() {
+            view.zoom_step(true);
+        }
+    });
+}
+
+/// The mode bar's fit toggle: between fitting the page and fitting the width.
+fn mode_bar_fit_button(ui: &mut egui::Ui, view: &mut DocView) {
+    // Not `columns-2` while fitting the page: that is the two-page view's icon.
+    let fit_icon = if view.fit == Fit::Width { "maximize" } else { "maximize-2" };
+    if icons::button(ui, fit_icon, 32.0, false, tl!("Toggle fit page / fit width")).clicked() {
+        view.fit = if view.fit == Fit::Width { Fit::Page } else { Fit::Width };
+        view.goto = Some((view.current, 0.0));
+    }
+}
+
+/// The mode bar's single / two-page toggle: a plain switch, no Page display menu. The command a
+/// click asks for is returned for the caller to run (as the rail does).
+fn mode_bar_layout_toggle(ui: &mut egui::Ui, view: &mut DocView, picked: &mut Option<&'static str>) {
+    let tip = tl!("Toggle single / two-page view");
+    if icons::button(ui, view.layout.icon(), 32.0, false, tip).clicked() {
+        let other = if view.layout == PageLayout::TwoUp { PageLayout::Single } else { PageLayout::TwoUp };
+        *picked = Some(other.command());
+    }
+}
+
+/// The mode bar's rotate button.
+fn mode_bar_rotate_button(ui: &mut egui::Ui, view: &mut DocView) {
+    let tip = crate::commands::key_tip(ui.ctx(), tl!("Rotate view clockwise ({key})"), crate::commands::ROTATE_CW);
+    if icons::button(ui, "rotate-cw", 32.0, false, &tip).clicked() {
+        view.rotate_view(true);
+    }
 }
 
 /// The size of the rail's page and zoom fields: wide enough for "6400%", the largest zoom, in the
@@ -855,6 +1083,9 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         items.push(item(RightPanel::Accessibility, "accessibility", "Accessibility Checker", None));
     }
     items.push(item(RightPanel::Tags, "tag", "Tags", None));
+    // 自用 fork: 模式条常驻承载视图控件（页面导航/缩放/适合/单双页/旋转），rail 只留停靠切换；
+    // 工具栏被隐藏（HideToolbar）时模式条没有这些控件，rail 恢复全部。
+    let rail_shows_controls = app.hidden_interface().toolbar;
     let view = &mut app.views[index];
     let mut page_display = None;
     let rail = Rail::new(egui::Id::unique("rail"))
@@ -871,107 +1102,89 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                 if icons::button(ui, if right { "panel-left" } else { "panel-right" }, 32.0, false, dock_tip).clicked() {
                     app.side_panels.rail_side = if right { crate::side_panels::ToolsSide::Left } else { crate::side_panels::ToolsSide::Right };
                 }
-                // Between rotate and zoom, as in Acrobat. Its command runs once `view` is free.
-                let tip = crate::i18n::fmt(tl!("Page display: {layout}"), &[("layout", tl!(view.layout.label()))]);
-                let resp = icons::button(ui, view.layout.icon(), 32.0, false, &tip);
-                page_display = egui::Popup::menu(&resp)
-                    .show(|ui| {
-                        ui.set_min_width(220.0);
-                        rail_view_menu(ui, view)
-                    })
-                    .and_then(|r| r.inner);
-                let tip = crate::commands::key_tip(ui.ctx(), tl!("Rotate view clockwise ({key})"), crate::commands::ROTATE_CW);
-                if icons::button(ui, "rotate-cw", 32.0, false, &tip).clicked() {
-                    view.rotate_view(true);
-                }
-                // Not `columns-2` while fitting the page: that is the two-page view's icon.
-                let fit_icon = if view.fit == Fit::Width { "maximize" } else { "maximize-2" };
-                if icons::button(ui, fit_icon, 32.0, false, tl!("Toggle fit page / fit width")).clicked() {
-                    view.fit = if view.fit == Fit::Width { Fit::Page } else { Fit::Width };
-                    view.goto = Some((view.current, 0.0));
-                }
-                // 自用 fork: 缩放按钮竖向排列，放大在上、缩小在下。
-                let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom in ({key})"), crate::commands::ZOOM_IN);
-                if icons::button(ui, "zoom-in", 32.0, false, &tip).clicked() {
-                    view.zoom_step(true);
-                }
-                let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom out ({key})"), crate::commands::ZOOM_OUT);
-                if icons::button(ui, "zoom-out", 32.0, false, &tip).clicked() {
-                    view.zoom_step(false);
-                }
-                let id = egui::Id::unique("zoom-input");
-                let draft = id.with("draft");
-                let mut typed = ui.data(|d| d.get_temp::<String>(draft)).unwrap_or_else(|| format!("{:.0}%", view.zoom * 100.0));
-                let edit = egui::TextEdit::singleline(&mut typed)
-                    .id(id)
-                    .align(egui::Align2::CENTER_CENTER)
-                    .font(theme::medium(12.0))
-                    .text_color(t.text)
-                    .frame(egui::Frame::NONE)
-                    .margin(RAIL_FIELD_MARGIN);
-                let r = rail_field(ui, &t, edit).on_hover_text(tl!("Zoom — type a percentage and press Enter"));
-                ui.ctx().accesskit_node_builder(id, |node| node.set_label(tl!("Zoom")));
-                if r.gained_focus() {
-                    let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-                    let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(typed.chars().count()));
-                    state.cursor.set_char_range(Some(all));
-                    state.store(ui.ctx(), id);
-                }
-                if r.has_focus() {
-                    ui.data_mut(|d| d.insert_temp(draft, typed.clone()));
-                } else {
-                    ui.data_mut(|d| d.remove::<String>(draft));
-                    if r.lost_focus()
-                        && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                        && let Some(zoom) = DocView::parse_zoom_percent(&typed)
-                    {
-                        view.set_zoom(zoom);
+                if rail_shows_controls {
+                    // Between rotate and zoom, as in Acrobat. Its command runs once `view` is free.
+                    let tip = crate::i18n::fmt(tl!("Page display: {layout}"), &[("layout", tl!(view.layout.label()))]);
+                    let resp = icons::button(ui, view.layout.icon(), 32.0, false, &tip);
+                    page_display = egui::Popup::menu(&resp)
+                        .show(|ui| {
+                            ui.set_min_width(220.0);
+                            rail_view_menu(ui, view)
+                        })
+                        .and_then(|r| r.inner);
+                    let tip = crate::commands::key_tip(ui.ctx(), tl!("Rotate view clockwise ({key})"), crate::commands::ROTATE_CW);
+                    if icons::button(ui, "rotate-cw", 32.0, false, &tip).clicked() {
+                        view.rotate_view(true);
+                    }
+                    // 自用 fork: 单页/双页切换（0.23 的设计）。
+                    let tip = tl!("Toggle single / two-page view");
+                    if icons::button(ui, view.layout.icon(), 32.0, false, tip).clicked() {
+                        let other = if view.layout == PageLayout::TwoUp { PageLayout::Single } else { PageLayout::TwoUp };
+                        page_display = Some(other.command());
+                    }
+                    // Not `columns-2` while fitting the page: that is the two-page view's icon.
+                    let fit_icon = if view.fit == Fit::Width { "maximize" } else { "maximize-2" };
+                    if icons::button(ui, fit_icon, 32.0, false, tl!("Toggle fit page / fit width")).clicked() {
+                        view.fit = if view.fit == Fit::Width { Fit::Page } else { Fit::Width };
+                        view.goto = Some((view.current, 0.0));
                     }
                 }
-                ui.add_space(6.0);
-                if icons::button(ui, "chevron-down", 30.0, false, tl!("Next page")).clicked() {
-                    view.step_page(true);
-                }
-                if icons::button(ui, "chevron-up", 30.0, false, tl!("Previous page")).clicked() {
-                    view.step_page(false);
-                }
-                // 自用 fork: 页码组只保留物理页号，不使用文档自带的页码标签（前言/补编编号被无视）。
-                let physical: Vec<String> = (1..=page_count).map(|p| p.to_string()).collect();
-                let font = theme::regular(11.0);
-                let position = page_count.to_string();
-                // Out of range (an empty document), like `page_position`: "Page 0 of 0", never past the end.
-                let shown = if view.current < page_count { view.current + 1 } else { page_count };
-                let of = crate::i18n::fmt(tl!("Page {p} of {n}"), &[("p", &shown.to_string()), ("n", &page_count.to_string())]);
-                ui.label(egui::RichText::new(position).font(font).color(t.text_muted)).on_hover_text(of);
-                let page_input_id = view.page_input_id();
-                // Consume replacement selection once, including when the editor has lost focus.
-                let reselect = std::mem::take(&mut view.page_input_reselect);
-                // Navigation updates the idle display, never the text being edited.
-                if !ui.memory(|m| m.has_focus(page_input_id)) {
-                    view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
-                } else if reselect {
-                    // The replacement changed the label while egui retained this editor's cursor.
-                    let mut state = egui::TextEdit::load_state(ui.ctx(), page_input_id).unwrap_or_default();
-                    let end = egui::text::CCursor::new(view.page_input.chars().count());
-                    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
-                    state.store(ui.ctx(), page_input_id);
-                }
-                let edit = egui::TextEdit::singleline(&mut view.page_input)
-                    .id(page_input_id)
-                    .align(egui::Align2::CENTER_CENTER)
-                    .font(theme::medium(12.0))
-                    .frame(egui::Frame::NONE)
-                    .margin(RAIL_FIELD_MARGIN);
-                let r = rail_field(ui, &t, edit)
-                    .on_hover_text(tl!("Current page — type a page number or label (such as iv) and press Enter"))
-                    .accessible_name(tl!("Current page"));
-                if r.lost_focus() {
-                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        // 自用 fork: 只按物理页号跳转，不再匹配文档自带的页码标签。
-                        let typed = view.page_input.clone();
-                        view.go_to_typed(&typed, &physical);
+                if rail_shows_controls {
+                    // 自用 fork: 缩放按钮竖向排列，放大在上、缩小在下。
+                    let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom in ({key})"), crate::commands::ZOOM_IN);
+                    if icons::button(ui, "zoom-in", 32.0, false, &tip).clicked() {
+                        view.zoom_step(true);
                     }
-                    view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
+                    let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom out ({key})"), crate::commands::ZOOM_OUT);
+                    if icons::button(ui, "zoom-out", 32.0, false, &tip).clicked() {
+                        view.zoom_step(false);
+                    }
+                    zoom_field(ui, &t, view, egui::Id::unique("zoom-input"));
+                    ui.add_space(6.0);
+                    if icons::button(ui, "chevron-down", 30.0, false, tl!("Next page")).clicked() {
+                        view.step_page(true);
+                    }
+                    if icons::button(ui, "chevron-up", 30.0, false, tl!("Previous page")).clicked() {
+                        view.step_page(false);
+                    }
+                    // 自用 fork: 页码组只保留物理页号，不使用文档自带的页码标签（前言/补编编号被无视）。
+                    let physical: Vec<String> = (1..=page_count).map(|p| p.to_string()).collect();
+                    let font = theme::regular(11.0);
+                    let position = page_count.to_string();
+                    // Out of range (an empty document), like `page_position`: "Page 0 of 0", never past the end.
+                    let shown = if view.current < page_count { view.current + 1 } else { page_count };
+                    let of = crate::i18n::fmt(tl!("Page {p} of {n}"), &[("p", &shown.to_string()), ("n", &page_count.to_string())]);
+                    ui.label(egui::RichText::new(position).font(font).color(t.text_muted)).on_hover_text(of);
+                    let page_input_id = view.page_input_id();
+                    // Consume replacement selection once, including when the editor has lost focus.
+                    let reselect = std::mem::take(&mut view.page_input_reselect);
+                    // Navigation updates the idle display, never the text being edited.
+                    if !ui.memory(|m| m.has_focus(page_input_id)) {
+                        view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
+                    } else if reselect {
+                        // The replacement changed the label while egui retained this editor's cursor.
+                        let mut state = egui::TextEdit::load_state(ui.ctx(), page_input_id).unwrap_or_default();
+                        let end = egui::text::CCursor::new(view.page_input.chars().count());
+                        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+                        state.store(ui.ctx(), page_input_id);
+                    }
+                    let edit = egui::TextEdit::singleline(&mut view.page_input)
+                        .id(page_input_id)
+                        .align(egui::Align2::CENTER_CENTER)
+                        .font(theme::medium(12.0))
+                        .frame(egui::Frame::NONE)
+                        .margin(RAIL_FIELD_MARGIN);
+                    let r = rail_field(ui, &t, edit)
+                        .on_hover_text(tl!("Current page — type a page number or label (such as iv) and press Enter"))
+                        .accessible_name(tl!("Current page"));
+                    if r.lost_focus() {
+                        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            // 自用 fork: 只按物理页号跳转，不再匹配文档自带的页码标签。
+                            let typed = view.page_input.clone();
+                            view.go_to_typed(&typed, &physical);
+                        }
+                        view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
+                    }
                 }
             });
         });
