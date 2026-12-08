@@ -5527,6 +5527,28 @@ fn creating_from_multiple_files_through_tools() {
     assert!(!dir.join("out/a.pdf").exists());
 }
 
+/// A separate conversion whose every output name is taken reports that one input as an error and
+/// leaves the existing file alone; the other inputs are still converted.
+#[test]
+fn separate_conversion_with_every_name_taken_fails_only_that_file() {
+    let dir = workdir("create-separate-taken");
+    std::fs::write(dir.join("taken.txt"), "one").unwrap();
+    std::fs::write(dir.join("free.txt"), "two").unwrap();
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("taken.pdf"), b"mine").unwrap();
+    for n in 2..10_000 {
+        std::fs::write(out.join(format!("taken ({n}).pdf")), b"").unwrap();
+    }
+    let mut a = auto(&dir);
+    let made = ok(&mut a, "doc_create_multiple", json!({ "paths": ["taken.txt", "free.txt"], "mode": "separate", "out_dir": "out" }));
+    let files = made["files"].as_array().unwrap();
+    assert!(files[0]["error"].is_string() && files[0].get("output").is_none(), "{files:?}");
+    assert!(files[1]["output"].as_str().unwrap().ends_with("free.pdf"), "{files:?}");
+    assert!(out.join("free.pdf").is_file());
+    assert_eq!(std::fs::read(out.join("taken.pdf")).unwrap(), b"mine");
+}
+
 #[test]
 fn create_multiple_has_no_file_count_limit() {
     let dir = workdir("create-many");
@@ -10049,6 +10071,28 @@ fn pdfa_through_tools() {
 }
 
 #[test]
+fn print_readiness_keeps_form_image_dimensions_through_tools() {
+    let dir = workdir("print-readiness-form-images");
+    std::fs::write(dir.join("form.pdf"), table_in_a_form_pdf()).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "form.pdf" }))["doc"].as_u64().unwrap();
+    let before = ok(&mut a, "doc_info", json!({ "doc": doc }));
+    let r = ok(&mut a, "print_readiness", json!({ "doc": doc }));
+    let images = r["images"].as_array().unwrap();
+    assert_eq!(images.len(), 2, "{r}");
+    for (name, pixels, points, ppi) in [("object 7 0 R", 4, [100.0, 30.0], 2.88), ("object 9 0 R", 2, [60.0, 40.0], 2.4)] {
+        let image = images.iter().find(|image| image["name"] == name).unwrap();
+        assert_eq!(image["pixels"], json!([pixels, pixels]));
+        for (axis, pt) in points.into_iter().enumerate() {
+            assert!((image["size_mm"][axis].as_f64().unwrap() - pt * 25.4 / 72.0).abs() < 1e-6, "{image}");
+        }
+        assert!((image["ppi"].as_f64().unwrap() - ppi).abs() < 1e-6, "{image}");
+    }
+    assert_eq!(r["resolution_unknown"], 0);
+    assert_eq!(ok(&mut a, "doc_info", json!({ "doc": doc })), before);
+}
+
+#[test]
 fn print_readiness_through_tools() {
     let dir = workdir("print-readiness");
     let mut a = auto(&dir);
@@ -10886,10 +10930,26 @@ fn measurements_bad_arguments_leave_document_and_history_unchanged() {
         ("measure_scale", json!({"doc":doc,"page":1,"points":[[0,0],[0,0]],"distance":10})),
         ("measure_snap", json!({"doc":doc,"page":1,"at":[1e100,0]})),
         ("measure_scale", json!({"doc":doc,"page":1,"units_per_point":1,"precision":8})),
+        // A page filter is a page number, not a clamp: 0 and past the end are mistakes.
+        ("measure_list", json!({"doc":doc,"page":0})),
+        ("measure_list", json!({"doc":doc,"page":-1})),
+        ("measure_list", json!({"doc":doc,"page":4})),
+        // Snapping cannot reach a negative distance, and a huge tolerance would collect every path.
+        ("measure_snap", json!({"doc":doc,"page":1,"at":[1,1],"tolerance":-1})),
+        ("measure_snap", json!({"doc":doc,"page":1,"at":[1,1],"tolerance":1e10})),
+        ("measure_snap", json!({"doc":doc,"page":1,"at":[1,1],"tolerance":10001})),
     ] {
         assert!(a.call(tool, &args).is_err(), "{tool} {args}");
         assert_eq!(ok(&mut a, "doc_list", json!({})), before);
     }
+    // The valid forms still read and snap.
+    assert_eq!(ok(&mut a, "measure_list", json!({"doc":doc,"page":1}))["count"], 0);
+    assert!(ok(&mut a, "measure_snap", json!({"doc":doc,"page":1,"at":[1,1],"tolerance":0}))["snap"].is_null());
+    // The public schema and the handler agree on the same 10000-point bound, which is also the
+    // measure layer's own limit: 10000 is accepted, 10001 refused.
+    let snap = tools().into_iter().find(|t| t.name == "measure_snap").unwrap();
+    assert_eq!(snap.input_schema["properties"]["tolerance"]["maximum"], 10_000);
+    assert!(ok(&mut a, "measure_snap", json!({"doc":doc,"page":1,"at":[1,1],"tolerance":10000}))["snap"].is_null());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -11002,6 +11062,33 @@ fn edits_report_the_xfa_data_they_could_not_write_once() {
     let r = ok(&mut a, "js_run", json!({ "doc": doc, "script": "getField('qty').value = 3;" }));
     assert_eq!(structured(&r, "warnings"), 1, "{r}");
     // form_set_script lists its edit's own warning in errors, and the earlier tools' are not repeated.
+    let r = ok(&mut a, "form_set_script", json!({ "doc": doc, "field": "qty", "event": "format", "script": "event.value = event.value;" }));
+    assert_eq!(structured(&r, "errors"), 1, "{r}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn enhance_scanned_file_reports_the_xfa_data_it_could_not_write_once() {
+    let dir = workdir("xfa-scan-warnings");
+    // The data holds structured content where the price goes, so its value can't be written.
+    let tpl = pdfcraft_xfa::fixtures::scripted_template().replace(
+        "</xdp:xdp>",
+        "<xfa:datasets xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\"><xfa:data><form><page1><price><p>7</p></price></page1></form></xfa:data></xfa:datasets>\n</xdp:xdp>",
+    );
+    std::fs::write(dir.join("data.pdf"), pdfcraft_xfa::fixtures::shell(&tpl)).unwrap();
+    // Dull paper with a dark stroke, so the cleanup changes the picture.
+    let img = image::GrayImage::from_fn(300, 400, |_, y| image::Luma([if (100..110).contains(&y) { 30 } else { 150 }]));
+    img.save(dir.join("scan.jpg")).unwrap();
+    let mut a = auto(&dir);
+    let doc = ok(&mut a, "doc_open", json!({ "path": "data.pdf" }))["doc"].as_u64().unwrap();
+    let structured = |out: &Value, key: &str| {
+        out[key].as_array().map_or(0, |w| w.iter().filter(|w| w.as_str().is_some_and(|w| w.contains("structured content"))).count())
+    };
+    ok(&mut a, "page_add_image", json!({ "doc": doc, "page": 1, "path": "scan.jpg", "rect": [0, 0, 612, 792] }));
+    let r = ok(&mut a, "page_enhance_scan", json!({ "doc": doc, "level": 100 }));
+    assert_eq!((r["undo"].clone(), r["images"].clone()), (json!("Enhance scanned file"), json!(1)), "{r}");
+    assert_eq!(structured(&r, "warnings"), 1, "{r}");
+    // form_set_script lists its edit's own warning in errors, and the scan edit's is not repeated.
     let r = ok(&mut a, "form_set_script", json!({ "doc": doc, "field": "qty", "event": "format", "script": "event.value = event.value;" }));
     assert_eq!(structured(&r, "errors"), 1, "{r}");
     let _ = std::fs::remove_dir_all(dir);

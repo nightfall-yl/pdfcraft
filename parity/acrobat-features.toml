@@ -3225,8 +3225,8 @@ milestone = "M4"
 status = "shipped"
 commands = ["page.number"]
 tools = ["page_number"]
-evidence = ["crates/organize/src/tests.rs::number_pages_like_acrobat", "crates/engine/src/tests.rs::number_pages_shows_in_the_viewer_and_undoes", "crates/ui-egui/tests/it/bookmarks.rs::number_pages_dialog_labels_the_selected_pages", "crates/automation/tests/it/automation.rs::numbering_pages_through_tools"]
-notes = ""
+evidence = ["crates/organize/src/tests.rs::number_pages_like_acrobat", "crates/organize/src/tests.rs::number_pages_preserves_indirect_label_style_and_start", "crates/organize/src/tests.rs::cyclic_label_style_or_start_is_refused_without_rewriting", "crates/organize/src/tests.rs::page_label_scalar_reference_work_is_bounded_before_rewriting", "crates/organize/src/tests.rs::written_label_trees_read_back_at_the_work_boundary", "crates/engine/src/tests.rs::number_pages_shows_in_the_viewer_and_undoes", "crates/ui-egui/tests/it/bookmarks.rs::number_pages_dialog_labels_the_selected_pages", "crates/automation/tests/it/automation.rs::numbering_pages_through_tools"]
+notes = "Partial relabelling preserves untouched ranges whose style or starting number is indirect; reference cycles are refused before rewriting. Existing label size and number-tree limits still apply."
 
 [[feature]]
 id = "organize.page-boxes"
@@ -6038,8 +6038,8 @@ milestone = "M8"
 status = "shipped"
 commands = ["protect.remove_hidden"]
 tools = ["doc_hidden_info", "doc_remove_hidden"]
-evidence = ["crates/redact/src/tests.rs::hidden_information_is_counted_and_removed", "crates/ui-egui/tests/it/redact.rs::removing_hidden_information_and_sanitizing", "crates/automation/tests/it/automation.rs::removing_hidden_information_through_tools", "crates/redact/src/tests.rs::removed_links_and_comments_leave_the_structure_tree_and_the_saved_file"]
-notes = "metadata, attachments, comments, form fields (flattened), hidden text, hidden layers, bookmarks, links/actions/scripts (with the structure tree's references to removed links and comments, #2447), private data; overlapping objects and cropped content pending"
+evidence = ["crates/redact/src/tests.rs::hidden_information_is_counted_and_removed", "crates/ui-egui/tests/it/redact.rs::removing_hidden_information_and_sanitizing", "crates/automation/tests/it/automation.rs::removing_hidden_information_through_tools", "crates/redact/src/tests.rs::removed_links_and_comments_leave_the_structure_tree_and_the_saved_file", "crates/redact/src/tests.rs::page_thumbnails_go_with_private_data_and_sanitize"]
+notes = "metadata, attachments, comments, form fields (flattened), hidden text, hidden layers, bookmarks, links/actions/scripts (with the structure tree's references to removed links and comments, #2447), private data (page thumbnails included, #6749); overlapping objects and cropped content pending"
 
 [[feature]]
 id = "protect.sanitize"

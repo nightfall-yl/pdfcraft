@@ -14019,6 +14019,44 @@ fn image_transform_engine_refuses_singular_matrices_without_mutation() {
     }
 }
 
+/// A PDF used as a watermark or background has a page copied into the document: one whose
+/// security settings withhold copying (Table 22, bit 5) or assembly (bit 11) is refused, as a
+/// Combine source is. The same source is refused as a background and as a custom stamp's picture;
+/// one that only withholds modifying, or withholds nothing, is accepted.
+#[test]
+fn restricted_pdf_mark_sources_are_refused() {
+    let file = |bytes: Arc<Vec<u8>>| MarkFile { name: "src.pdf".into(), bytes, page: 0 };
+    let mark = |kind: &str, bytes: Arc<Vec<u8>>| match kind {
+        "watermark" => Edit::AddWatermark { pages: vec![0], settings: Watermark::default(), replace: false, file: Some(file(bytes)) },
+        "background" => Edit::AddBackground { pages: vec![0], settings: Background::default(), replace: false, file: Some(file(bytes)) },
+        _ => Edit::AddCustomStamp {
+            page: 0,
+            rect: [100.0, 100.0, 200.0, 200.0],
+            name: "Stamp".into(),
+            file: file(bytes),
+            author: "Test".into(),
+            line: None,
+        },
+    };
+    for kind in ["watermark", "background", "stamp"] {
+        let (mut s, id) = session_with(1);
+        // Copying pages needs copying (bit 5) and assembly (bit 11); at this revision (6, AES-256)
+        // the check reads no other bit, so each is withheld on its own.
+        for withheld in [0b1_0000, 0b100_0000_0000] {
+            let before = s.get(id).unwrap().bytes.clone();
+            let err = s.apply(id, mark(kind, protected("", "owner", -1 ^ withheld))).unwrap_err();
+            assert_eq!(err, EditError::Source("src.pdf: its security settings don't allow copying pages".into()), "{kind}");
+            let doc = s.get(id).unwrap();
+            assert_eq!(doc.bytes, before, "{kind}: the document's bytes are unchanged");
+            assert!(!doc.dirty, "{kind}: the document is not dirty");
+            assert!(doc.info.outline.is_empty() && doc.can_undo().is_none(), "{kind}: nothing changed");
+        }
+        // A source that only withholds modifying (bit 4) is still accepted, as is an unrestricted one.
+        s.apply(id, mark(kind, protected("", "owner", -1 ^ 0b1000))).unwrap();
+        s.apply(id, mark(kind, protected("", "owner", -1))).unwrap();
+    }
+}
+
 /// The renderer's check covers a redaction applied inside a batch too, with the marks as they
 /// were when it ran: one the batch itself added is checked, and text a later edit of the batch
 /// puts back under a mark refuses the whole batch.
@@ -15629,6 +15667,21 @@ fn calculate_now_applies_format_script_to_updated_appearance() {
 
     assert_eq!(session.get(id).unwrap().form.iter().find(|field| field.name == "total").unwrap().value, ["6"]);
     assert!(page_texts(&session, id)[0].contains("USD 6.00"), "the appearance uses the Format script");
+}
+
+/// A button script that copies a number into a field with a Format script shows it formatted, as
+/// typing it would: forms copy a looked-up rate into a currency field this way.
+#[test]
+fn a_value_a_script_assigns_is_shown_through_the_fields_format_script() {
+    let mut session = Session::new().with_clock(|| 1_700_000_000);
+    let id = session.open("assign-format.pdf", None, Arc::new(scripted_form()), None).unwrap();
+    let format = Some("event.value = 'USD ' + util.printf('%.2f', event.value);".into());
+    session.apply(id, Edit::SetFieldScript { name: "price".into(), event: "format".into(), script: format }).unwrap();
+    let out = session.run_javascript(id, "getField('price').value = 138;", Some("go")).unwrap();
+
+    assert_eq!(out.error, None);
+    assert_eq!(session.get(id).unwrap().form.iter().find(|field| field.name == "price").unwrap().value, ["138"], "the value stays the number");
+    assert!(page_texts(&session, id)[0].contains("USD 138.00"), "{:?}", page_texts(&session, id));
 }
 
 #[test]
