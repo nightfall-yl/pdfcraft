@@ -753,12 +753,13 @@ fn card_documents_and_view(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens,
             ui,
             t,
             &mut app.default_mode,
+            // 自用 fork: 「阅读模式」排在「电子签名」之后，与模式条顺序一致。
             &[
                 (crate::Mode::AllTools, tl!("All tools")),
-                (crate::Mode::Read, tl!("Read")),
                 (crate::Mode::Edit, tl!("Edit")),
                 (crate::Mode::Convert, tl!("Convert")),
                 (crate::Mode::Sign, tl!("E-Sign")),
+                (crate::Mode::Read, tl!("Read")),
             ],
         );
     });

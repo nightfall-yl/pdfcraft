@@ -129,7 +129,8 @@ const FILE: &[&str] = &[
     SEP,
     "print.dialog",
 ];
-const CREATE: &[&str] = &["create.file", "create.multiple", "create.multiple_separate", "create.images", "create.clipboard"];
+// 自用 fork: 「新建空白 PDF」放在「创建」子菜单第一个位置。
+const CREATE: &[&str] = &["create.blank", "create.file", "create.multiple", "create.multiple_separate", "create.images", "create.clipboard"];
 const EXPORT: &[&str] = &["export.docx", "export.pptx", "export.rtf", "export.html", "export.text", SEP, "export.image", "export.all_images"];
 const PROTECT: &[&str] = &["protect.password", "protect.remove", "protect.unlock", SEP, "protect.properties"];
 const EDIT: &[&str] = &[
@@ -170,11 +171,15 @@ const DISPLAY: &[&str] = &[
     SEP,
     "view.fit_width_scrolling",
     "view.fit_one_page",
+    // 自用 fork: 旋转视图并入「页面显示」子菜单末尾（不再单独成组）。
+    SEP,
+    ROTATE_CW,
+    ROTATE_CCW,
 ];
 const THEMES: &[&str] = &["view.theme.system", "view.theme.light", "view.theme.dark"];
-const PANES: &[&str] = &["view.side_panel", "view.tools_pane", "view.split"];
-const PANE_COMMANDS: &[&str] = &["comment.list", "form.fields", "ui.dock.reset"];
-const MODES: &[&str] = &["view.full_screen", "view.read_mode", crate::viewer_prefs::TOGGLE];
+// 自用 fork: 「显示/隐藏」子菜单（不含「比较」；「比较」作为一级菜单项放在视图菜单末尾）。
+const SHOW_HIDE: &[&str] = &["view.side_panel", "view.tools_pane", "view.split"];
+const MODES: &[&str] = &["view.full_screen", "view.read_mode"];
 const PAGES: &[&str] = &[
     "page.organize",
     SEP,
@@ -342,29 +347,30 @@ impl PdfCraftApp {
         sign.extend(list(SIGN, &mut used));
         let window = list(WINDOW, &mut used);
         let help = list(HELP, &mut used);
+        // 自用 fork: 视图菜单按方案 C 重排——页面导览 / 页面显示（含旋转）/ 缩放 ― 工具 / 显示隐藏 / 显示主题 ― 全屏 / 阅读模式 ― 比较 / 查找工具和命令。
         let mut view = vec![
-            Node::submenu(tl!("Zoom"), list(ZOOM, &mut used)),
-            Node::submenu(tl!("Rotate view"), list(&[ROTATE_CW, ROTATE_CCW], &mut used)),
             Node::submenu(tl!("Page navigation"), list(NAVIGATION, &mut used)),
             Node::submenu(tl!("Page display"), list(DISPLAY, &mut used)),
+            Node::submenu(tl!("Zoom"), list(ZOOM, &mut used)),
+            Node::Separator,
+            Node::submenu(tl!("Tools"), self.tools_menu(&used, mac)),
+            Node::submenu(tl!("Show/Hide"), {
+                let mut children = list(SHOW_HIDE, &mut used);
+                children.push(Node::Separator);
+                children.extend(PANELS.iter().filter(|(_, name, ..)| *name != "compare").map(|(_, name, label)| {
+                    Item::new(CommandRef::with_params(PANEL, serde_json::json!({ "panel": name })), tl!(label)).radio(false).into()
+                }));
+                children.push(Node::Separator);
+                used.push("ui.dock.reset");
+                children.push(self.menu_item("ui.dock.reset", None, mac));
+                children
+            }),
+            Node::submenu(tl!("Display theme"), list(THEMES, &mut used)),
             Node::Separator,
         ];
-        view.extend(list(PANES, &mut used));
-        view.push(Node::submenu(
-            tl!("Side panels"),
-            PANELS
-                .iter()
-                .map(|(_, name, label)| {
-                    Item::new(CommandRef::with_params(PANEL, serde_json::json!({ "panel": name })), tl!(label)).radio(false).into()
-                })
-                .collect(),
-        ));
-        view.extend(list(PANE_COMMANDS, &mut used));
-        view.push(Node::Separator);
         view.extend(list(MODES, &mut used));
-        view.push(Node::submenu(tl!("Display theme"), list(THEMES, &mut used)));
         view.push(Node::Separator);
-        view.push(Node::submenu(tl!("Tools"), self.tools_menu(&used, mac)));
+        view.push(Node::Item(Item::new(CommandRef::with_params(PANEL, serde_json::json!({ "panel": "compare" })), tl!("Compare")).radio(false)));
         view.extend(list(&["view.palette"], &mut used));
         let mut bar = MenuBar {
             menus: vec![

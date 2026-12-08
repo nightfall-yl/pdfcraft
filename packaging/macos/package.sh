@@ -17,7 +17,17 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/macos"
 
-ARCH=universal
+# 自用 fork: 嵌入仓库内 vendor 的 craft-i18n 翻译目录，产物带界面翻译（见 crates/ui-egui/build.rs）。
+# 已设置 CRAFT_I18N_DIR 时尊重现有值。
+export CRAFT_I18N_DIR="${CRAFT_I18N_DIR:-$ROOT/craft-i18n}"
+
+# 自用 fork: 嵌入仓库内 craft-fonts checkout（含简体中文字库 LXGW WenKai Lite），否则简体专用字
+# （欢、荐、扫……）会落到系统字体兜底，在 macOS 26 上渲染成空白（见 crates/fonts/build.rs）。
+export CRAFT_FONTS_DIR="${CRAFT_FONTS_DIR:-$ROOT/craft-fonts}"
+
+# 自用 fork: PdfCraft — 默认只打包 aarch64（本机架构），跳过 x86_64/universal；
+# 仍可用 --arch universal|x86_64 显式覆盖。
+ARCH=aarch64
 SKIP_BUILD=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -118,6 +128,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/pdfcraft" "$APP/Contents/MacOS/PdfCraft"
 cp "$ROOT/assets/app-icon/pdfcraft.icns" "$APP/Contents/Resources/PdfCraft.icns"
+# 自用 fork: PdfCraft — PDF 文档类型的专属图标（Finder 关联文件图标）。
+cp "$ROOT/assets/app-icon/pdfcraft-document.icns" "$APP/Contents/Resources/PdfCraft-Document.icns"
 # Required embedded-font notices are independent of optional font inputs.
 cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"
 # The standard About panel (PdfCraft menu > About PdfCraft) shows Credits.rtf under the version:
