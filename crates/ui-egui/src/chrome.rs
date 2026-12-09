@@ -737,7 +737,7 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                 ];
                 // 自用 fork: 视图控件簇常驻模式条左段（页面导航 → 缩放 → 适合 → 单双页 → 旋转）。
                 // 窗口变窄时按 Acrobat 的 More options 方式收纳：搜索框先变成图标，模式标签随即
-                // 折叠腾位（省回 ~250 pt），五组控件再从右向左隐入省略号菜单（菜单里的控件照常可用）。
+                // 折叠腾位（省回 ~250 pt），六组控件再从右向左隐入省略号菜单（菜单里的控件照常可用）。
                 let has_doc = app.active.is_some();
                 let page_count = app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|doc| doc.info.pages.len()).unwrap_or(0);
                 let avail = ui.available_width();
@@ -752,8 +752,9 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                 } else {
                     0.0
                 };
-                // 页面导航、缩放、适合页面/宽度、单双页、旋转——后三组各一个 32 px 按钮。
-                let included: Vec<f32> = if has_doc { vec![nav_w, 110.0, 32.0, 32.0, 32.0] } else { Vec::new() };
+                // 页面导航、选择/抓手（两个 32 px 按钮）、缩放、适合页面/宽度、单双页、旋转——
+                // 共六组。
+                let included: Vec<f32> = if has_doc { vec![nav_w, 66.0, 110.0, 32.0, 32.0, 32.0] } else { Vec::new() };
                 let mut visible = included.len();
                 let mut search_box = true;
                 let mut fold = false;
@@ -800,8 +801,9 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                         }
                     });
                 }
-                // 簇居左：紧跟模式标签（页面导航 → 缩放 → 适合 → 单双页 → 旋转 → 省略号）。簇里全
-                // 是 view 级动作，view 的借用收在这个块里；单双页切换的命令出块后再执行。
+                // 簇居左：紧跟模式标签（页面导航 → 选择/抓手 → 缩放 → 适合 → 单双页 → 旋转 → 省略号）。
+                // 除选择/抓手（app 级，直接改 quick_tool 字段，与 views 的借用互不相交）外都是 view
+                // 级动作，view 的借用收在这个块里；单双页切换的命令出块后再执行。
                 let mut picked_layout = None;
                 if has_doc && let Some(view) = app.active.and_then(|i| app.views.get_mut(i)) {
                     ui.add_space(8.0);
@@ -812,17 +814,21 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                         }
                         if visible > 1 {
                             ui.add_space(4.0);
-                            mode_bar_zoom_group(ui, &t, view);
+                            mode_bar_select_hand(ui, &mut app.quick_tool);
                         }
                         if visible > 2 {
                             ui.add_space(4.0);
-                            mode_bar_fit_button(ui, view);
+                            mode_bar_zoom_group(ui, &t, view);
                         }
                         if visible > 3 {
                             ui.add_space(4.0);
-                            mode_bar_layout_toggle(ui, view, &mut picked_layout);
+                            mode_bar_fit_button(ui, view);
                         }
                         if visible > 4 {
+                            ui.add_space(4.0);
+                            mode_bar_layout_toggle(ui, view, &mut picked_layout);
+                        }
+                        if visible > 5 {
                             ui.add_space(4.0);
                             mode_bar_rotate_button(ui, view);
                         }
@@ -838,18 +844,22 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                                     ui.separator();
                                 }
                                 if visible < 2 {
-                                    mode_bar_zoom_group(ui, &t, view);
+                                    mode_bar_select_hand(ui, &mut app.quick_tool);
                                     ui.separator();
                                 }
                                 if visible < 3 {
-                                    mode_bar_fit_button(ui, view);
+                                    mode_bar_zoom_group(ui, &t, view);
                                     ui.separator();
                                 }
                                 if visible < 4 {
-                                    mode_bar_layout_toggle(ui, view, &mut picked_layout);
+                                    mode_bar_fit_button(ui, view);
                                     ui.separator();
                                 }
                                 if visible < 5 {
+                                    mode_bar_layout_toggle(ui, view, &mut picked_layout);
+                                    ui.separator();
+                                }
+                                if visible < 6 {
                                     mode_bar_rotate_button(ui, view);
                                 }
                             });
@@ -955,11 +965,11 @@ fn mode_bar_nav_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView, page_co
         }
         let shown = if view.current < page_count { view.current + 1 } else { page_count };
         let of = crate::i18n::fmt(tl!("Page {p} of {n}"), &[("p", &shown.to_string()), ("n", &page_count.to_string())]);
-        if icons::button(ui, "chevron-down", 30.0, false, tl!("Next page")).clicked() {
-            view.step_page(true);
-        }
         if icons::button(ui, "chevron-up", 30.0, false, tl!("Previous page")).clicked() {
             view.step_page(false);
+        }
+        if icons::button(ui, "chevron-down", 30.0, false, tl!("Next page")).clicked() {
+            view.step_page(true);
         }
         let edit = egui::TextEdit::singleline(&mut view.page_input)
             .id(input_id)
@@ -982,11 +992,24 @@ fn mode_bar_nav_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView, page_co
     });
 }
 
-/// The mode bar's zoom group: the percentage box, then zoom out and zoom in.
+/// The mode bar's Select and Hand buttons: the two core tools, as on the hotbar (with its
+/// tooltips). A click sets `quick_tool` directly; the field borrow is disjoint from `views`.
+fn mode_bar_select_hand(ui: &mut egui::Ui, tool: &mut crate::QuickTool) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if icons::button(ui, "mouse-pointer-2", 32.0, *tool == crate::QuickTool::Select, tl!("Select (V)")).clicked() {
+            *tool = crate::QuickTool::Select;
+        }
+        if icons::button(ui, "hand", 32.0, *tool == crate::QuickTool::Hand, tl!("Hand (H)")).clicked() {
+            *tool = crate::QuickTool::Hand;
+        }
+    });
+}
+
+/// The mode bar's zoom group: zoom out, zoom in, and then the percentage box.
 fn mode_bar_zoom_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        zoom_field(ui, t, view, egui::Id::unique("modebar-zoom"));
         let tip = crate::commands::key_tip(ui.ctx(), tl!("Zoom out ({key})"), crate::commands::ZOOM_OUT);
         if icons::button(ui, "zoom-out", 32.0, false, &tip).clicked() {
             view.zoom_step(false);
@@ -995,6 +1018,7 @@ fn mode_bar_zoom_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView) {
         if icons::button(ui, "zoom-in", 32.0, false, &tip).clicked() {
             view.zoom_step(true);
         }
+        zoom_field(ui, t, view, egui::Id::unique("modebar-zoom"));
     });
 }
 
@@ -1032,6 +1056,14 @@ const RAIL_FIELD_SIZE: [f32; 2] = [42.0, 22.0];
 /// Padding inside the rail's page and zoom fields.
 const RAIL_FIELD_MARGIN: egui::Vec2 = egui::vec2(1.0, 4.0);
 
+/// What a rail item opens: a right panel, or the Organize pages workspace (自用 fork: 表单域和
+/// 图层的项被去掉，组织页面加在页面缩略图后面).
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum RailTarget {
+    Panel(RightPanel),
+    Organize,
+}
+
 /// A field the rail can type in: boxed, and the same size whatever it holds, so the page and zoom
 /// fields match and fit the rail's width. Sized outright: a text field is at least a control wide.
 fn rail_field(ui: &mut egui::Ui, t: &Tokens, edit: egui::TextEdit<'_>) -> egui::Response {
@@ -1054,16 +1086,10 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     let Some(doc) = app.session.get(id) else { return };
     let has_signatures = doc.is_signed();
     let has_check = app.a11y.report.as_ref().is_some_and(|(d, _)| *d == id);
-    let (has_comments, has_outline, has_fields, has_layers, has_files) = (
-        !doc.info.annotations.is_empty(),
-        !doc.info.outline.is_empty(),
-        !doc.info.fields.is_empty(),
-        !doc.info.layers.is_empty(),
-        !doc.info.attachments.is_empty(),
-    );
+    let (has_comments, has_outline, has_files) = (!doc.info.annotations.is_empty(), !doc.info.outline.is_empty(), !doc.info.attachments.is_empty());
     let page_count = doc.info.pages.len();
-    let item = |panel: RightPanel, icon: &str, label: &str, marker: Option<&str>| {
-        let item = RailItem::new(panel, icons::source(icon), tl!(label)).marker(marker.is_some());
+    let item = |target: RailTarget, icon: &str, label: &str, marker: Option<&str>| {
+        let item = RailItem::new(target, icons::source(icon), tl!(label)).marker(marker.is_some());
         match marker {
             Some(marker) => item.marker_label(tl!(marker)),
             None => item,
@@ -1071,28 +1097,28 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     };
     let has = |has: bool, label: &'static str| has.then_some(label);
     let mut items = vec![
-        item(RightPanel::Comments, "message-square-text", "Comments", has(has_comments, "Has comments")),
-        item(RightPanel::Bookmarks, "bookmark", "Bookmarks", has(has_outline, "Has bookmarks")),
-        item(RightPanel::Pages, "files", "Page thumbnails", None),
-        item(RightPanel::Fields, "text-cursor-input", "Form fields", has(has_fields, "Has form fields")),
-        item(RightPanel::Layers, "layers", "Layers", has(has_layers, "Has layers")),
-        item(RightPanel::Attachments, "paperclip", "Attachments", has(has_files, "Has attachments")),
-        item(RightPanel::Signatures, "signature", "Signatures", has(has_signatures, "Signed")),
+        item(RailTarget::Panel(RightPanel::Comments), "message-square-text", "Comments", has(has_comments, "Has comments")),
+        item(RailTarget::Panel(RightPanel::Bookmarks), "bookmark", "Bookmarks", has(has_outline, "Has bookmarks")),
+        item(RailTarget::Panel(RightPanel::Pages), "files", "Page thumbnails", None),
+        item(RailTarget::Organize, "layout-grid", "Organize pages", None),
+        item(RailTarget::Panel(RightPanel::Attachments), "paperclip", "Attachments", has(has_files, "Has attachments")),
+        item(RailTarget::Panel(RightPanel::Signatures), "signature", "Signatures", has(has_signatures, "Signed")),
     ];
     if has_check {
-        items.push(item(RightPanel::Accessibility, "accessibility", "Accessibility Checker", None));
+        items.push(item(RailTarget::Panel(RightPanel::Accessibility), "accessibility", "Accessibility Checker", None));
     }
-    items.push(item(RightPanel::Tags, "tag", "Tags", None));
+    items.push(item(RailTarget::Panel(RightPanel::Tags), "tag", "Tags", None));
     // 自用 fork: 模式条常驻承载视图控件（页面导航/缩放/适合/单双页/旋转），rail 只留停靠切换；
     // 工具栏被隐藏（HideToolbar）时模式条没有这些控件，rail 恢复全部。
     let rail_shows_controls = app.hidden_interface().toolbar;
     let view = &mut app.views[index];
     let mut page_display = None;
+    let open = app.right.map(RailTarget::Panel);
     let rail = Rail::new(egui::Id::unique("rail"))
         .edge(app.side_panels.rail_edge())
         .width(49.0)
         .frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(1, 8)).stroke(Stroke::new(1.0, t.divider)))
-        .show(ui, &items, app.right.as_ref(), |ui| {
+        .show(ui, &items, open.as_ref(), |ui| {
             // Page navigation cluster at the bottom, a panel of its own so that in a short
             // window the buttons above scroll instead of running into it (#3282).
             ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
@@ -1189,7 +1215,9 @@ pub fn right_rail(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
             });
         });
     match rail.request {
-        Some(RailRequest::Open(panel)) => app.choose_right_panel(Some(panel)),
+        Some(RailRequest::Open(RailTarget::Panel(panel))) => app.choose_right_panel(Some(panel)),
+        // 组织页面是个工作区，不是右栏面板：打开工具和页面网格（`select_tool` 对 organize 特判）。
+        Some(RailRequest::Open(RailTarget::Organize)) => app.select_tool("organize"),
         Some(RailRequest::Close(_)) => app.choose_right_panel(None),
         _ => {}
     }

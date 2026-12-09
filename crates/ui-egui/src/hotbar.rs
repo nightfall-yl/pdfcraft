@@ -208,12 +208,19 @@ fn tool_buttons(ui: &mut egui::Ui, app: &PdfCraftApp, tools: &[String], cell: f3
 
 /// Render core quick tools: Select, Hand, Comment groups, Edit text, and Fill & Sign.
 fn core_tool_buttons(ui: &mut egui::Ui, app: &mut PdfCraftApp, cell: f32, popup_align: egui::RectAlign, t: &Tokens) {
-    if icons::button(ui, "mouse-pointer-2", cell, app.quick_tool == QuickTool::Select, tl!("Select (V)")).clicked() {
-        app.quick_tool = QuickTool::Select;
-    }
-    if icons::button(ui, "hand", cell, app.quick_tool == QuickTool::Hand, tl!("Hand (H)")).clicked() {
-        app.quick_tool = QuickTool::Hand;
-    }
+    // 自用 fork: 选择/抓手留在模式条，快捷栏换成撤销/重做。
+    let may_undo = command("edit.undo").is_some_and(|spec| app.command_enabled(spec));
+    ui.add_enabled_ui(may_undo, |ui| {
+        if icons::button(ui, "undo-2", cell, false, tl!("Undo")).clicked() {
+            app.execute("edit.undo");
+        }
+    });
+    let may_redo = command("edit.redo").is_some_and(|spec| app.command_enabled(spec));
+    ui.add_enabled_ui(may_redo, |ui| {
+        if icons::button(ui, "redo-2", cell, false, tl!("Redo")).clicked() {
+            app.execute("edit.redo");
+        }
+    });
     let may_crop = command("page.crop").is_some_and(|spec| app.command_enabled(spec));
     ui.add_enabled_ui(may_crop, |ui| {
         if icons::button(ui, "crop", cell, app.quick_tool == QuickTool::Crop, tl!("Crop pages")).clicked() {
