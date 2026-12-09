@@ -23,6 +23,23 @@
 - **删除 [表单域]、[图层]** 两项（`has_fields` / `has_layers` 判定一并移除）。
 - **[页面缩略图] 后新增 [组织页面]**：组织页面是工作区而非右栏面板，rail 项类型改为本地 `RailTarget` 枚举（`Panel(RightPanel)` / `Organize`），点击经 `app.select_tool("organize")` 打开工具面板 + 页面网格，与工具卡同款路径。图标 `layout-grid`，label 用 catalog 现成 key，无新翻译。
 
+### 修复
+
+**it 测试套件修复（两提交）**
+
+- **恢复编译**（`a246cf21d`）：12-08 的上游移植提交引用了 fork 缺失的测试 helper（`popup_rect` / `thumbnail_in_view` / `Harness::execute`），整个 it 套件编译失败。补齐 helper（按 fork API 适配），`h.execute` 改为 fork 的 `state_mut().execute`。
+- **适配 fork 行为**（`34e35cc58`）：19 个因 fork UI 演进而过期的测试改为断言当前行为——上游移植断言回退 5 个（Save 按钮、tab 条焦点/拖拽语义、组织页面按钮标签、弹窗关闭按钮查询）；模式条改版适配 14 个（页码/缩放字段断言改为模式条簇布局、rail 同名「组织页面」项用位置排除、Read 模式探针改用快捷栏 Redo、rail 滚动锚点从页码框改为停靠按钮、Page display 选项经 View 菜单执行、卡片 Undo 按可点击 Label 区分快捷栏按钮、HideWindowUI 探针改用 rail 停靠按钮）。
+- **顺带发现**：`97f2a262e`「锁文件」提交实际混入了 #7404 的 clipboard.rs/engine/xfdf 代码（`let current` / `in_place` 绑定与 `comment_pages`），与 `e07d91250` 各占一半，两者合起来才是完整修复；功能无缺，仅提交边界不干净。
+
+**已知预存失败（20 个 it 测试 + 1 个 lib 测试，分支演进遗留，非今日引入）**
+
+以下测试在 fork 迁移基线提交（`e93f93a80`）上即失败，按组记录待后续处理：
+
+- `viewer::page_label_input_*` ×8：fork 页码框只按物理页号跳转（不再匹配文档页码标签），页码输入焦点行为与上游测试预期不符。
+- `links::*` ×3 与 `ui::the_integrated_title_bar_*` ×2：fork 品牌改名（无 Discord / ArtCraft 社区卡）与 macOS 红绿灯标题栏集成差异。
+- `viewer_prefs::` 相关已随本次适配修复；剩余为 `ui::tabs_shrink_*`、`view::long_view_menu_*`、`viewer::layouts_fit_height_*`、`reload::a_watched_label_*`、`control::navigation_history_*`、`comments::the_selection_bar_*`（选择栏越界）、`editing::a_custom_property_*`（egui fonts panic，字体链差异）。
+- lib 测试 `every_menu_command_is_listed_once` 199/200：菜单清单少列一个命令。
+
 ## [0.22-2026-12-08]
 
 ### 新增
