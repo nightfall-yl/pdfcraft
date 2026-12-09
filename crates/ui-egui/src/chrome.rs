@@ -747,7 +747,7 @@ pub fn mode_bar(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
                 // 组宽度（组内 2 pt、组间 6 pt 间距）；余量按实际渲染计：簇前 10 pt、省略号 36 pt、
                 // 搜索与右侧组之间 12 pt——估算贴近渲染，「快靠近就折叠」的判定才不会迟到。
                 let nav_w = if has_doc {
-                    let total_w = ui.fonts_mut(|f| f.layout_no_wrap(page_count.to_string(), theme::regular(11.0), t.text).size().x);
+                    let total_w = ui.fonts_mut(|f| f.layout_no_wrap(page_count.to_string(), theme::medium(12.0), t.text).size().x);
                     RAIL_FIELD_SIZE[0] + total_w + 66.0
                 } else {
                     0.0
@@ -988,7 +988,7 @@ fn mode_bar_nav_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView, page_co
             }
             view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
         }
-        ui.label(egui::RichText::new(page_count.to_string()).font(theme::regular(11.0)).color(t.text_muted)).on_hover_text(of);
+        ui.label(egui::RichText::new(page_count.to_string()).font(theme::medium(12.0)).color(t.text_muted)).on_hover_text(of);
     });
 }
 
