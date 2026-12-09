@@ -40,11 +40,11 @@
 - `viewer_prefs::` 相关已随本次适配修复；剩余为 `ui::tabs_shrink_*`、`view::long_view_menu_*`、`viewer::layouts_fit_height_*`、`reload::a_watched_label_*`、`control::navigation_history_*`、`comments::the_selection_bar_*`（选择栏越界）、`editing::a_custom_property_*`（egui fonts panic，字体链差异）。
 - lib 测试 `every_menu_command_is_listed_once` 199/200：菜单清单少列一个命令。
 
-### 待办
+### 暂不移植
 
-**OCR 系列（6 个 fix）未移植**
+**OCR 系列（feat `c0e504103` + 6 个 fix，12-04~08）**
 
-全部依赖 feat `c0e504103`（12-04，OCR 模型 add-on 文件夹发现），而该 feat 不在本分支中，故整组搁置。移植路径：先摘 feat（新增 `crates/ocr/src/addon_manifest.rs` 457 行 manifest 解析、`crates/automation/src/ocr_models.rs` 90 行工具与 `crates/ocr/fuzz` target，多为新文件，冲突风险低；fork 已有 `crates/ocr` 与 `engine/src/ocr.rs` 基础），再按序摘 6 个 fix（`c9589611b` 拒绝无键 manifest 行等、`1e69cd964`、`6747deccb` 等，12-07/08）。摘完跑 `cargo test -p pdfcraft-automation`（feat 自带 48 行 it）验证。
+评估后决定暂不移植：该组实现「OCR 模型 add-on 文件夹发现」（#9300 step 1），只提供模型的安装/发现/校验与 CLI/MCP 枚举；「更换模型/引擎」是 step 2（上游 PR #9436，尚未合入 main），fork 无此需求，单独移植 step 1 功能价值有限，故搁置。若日后需要，依赖链为 feat `c0e504103`（新增 `crates/ocr/src/addon_manifest.rs`、`automation/src/ocr_models.rs` 与 fuzz target）→ 6 个 fix（`c9589611b`、`1e69cd964`、`6747deccb` 等）→ PR #9436。
 
 ## [0.22-2026-12-08]
 
