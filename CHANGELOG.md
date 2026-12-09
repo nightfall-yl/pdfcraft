@@ -1,0 +1,113 @@
+# 更新日志
+
+记录 PdfCraft 自用 fork 的变更。本分支以 **v0.22.0** 为基线（`my-patches-0.22`），版本号保持 0.22，以日期后缀区分每天的改动（`0.22-YYYY-MM-DD`）。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，使用中文。
+
+> 0.23 分支的对应变更见 `my-patches` 分支的 CHANGELOG.md。
+
+## [0.22-2026-12-09]
+
+### 变更
+
+**模式条视图控件簇（接 12-08，五组调为六组）**
+
+- **组内顺序对调**：页面导航改为 `[▲ 上一页][▼ 下一页][页码/总数]`（页码框靠右），缩放组改为 `[−][＋][缩放%]`（百分比框靠右）。
+- **选择/抓手加入簇**：页面导航与缩放之间新增 Select（`mouse-pointer-2`）/ Hand（`hand`）两个按钮，点击直接改 `app.quick_tool`（字段借用与 `views` 互不相交，无需延迟执行）；tooltip 复用热栏 `Select (V)` / `Hand (H)` 现有 key。簇变六组（选择/抓手算一组 66 pt），省略号收纳顺序同步为：旋转 → 单双页 → 适合 → 缩放 → 选择/抓手 → 页面导航。
+- **总数字号**：页码组的总数从 11 pt regular 提到 **12 pt medium**（颜色保持弱化灰），与页码输入框一致；收纳判定的宽度测量同步更新。rail 的总数维持 11 pt regular 不变。
+
+**快捷栏**
+
+- **[选择][抓手] 换成 [撤销][重做]**：图标 `undo-2` / `redo-2`，走命令通道 `app.execute("edit.undo" / "edit.redo")`，可用性由 `command_enabled` 判定（无可撤销历史时按钮禁用）。选择/抓手仍在模式条簇里。
+
+**导航栏（rail）**
+
+- **删除 [表单域]、[图层]** 两项（`has_fields` / `has_layers` 判定一并移除）。
+- **[页面缩略图] 后新增 [组织页面]**：组织页面是工作区而非右栏面板，rail 项类型改为本地 `RailTarget` 枚举（`Panel(RightPanel)` / `Organize`），点击经 `app.select_tool("organize")` 打开工具面板 + 页面网格，与工具卡同款路径。图标 `layout-grid`，label 用 catalog 现成 key，无新翻译。
+
+## [0.22-2026-12-08]
+
+### 新增
+
+**模式条视图控件簇（Acrobat More options 方式）**
+
+- **五组视图控件常驻模式条左段**：`[页面导航][缩放][适合页面/宽度][单双页][旋转]`，紧跟模式标签；行尾保留弹性空隙 + 搜索 + ⓘ 保存 打印。页面导航为 `[页码框/总数][▼][▶]`，缩放为 `[−][%][＋]`；单双页是**纯切换按钮**（页面显示弹出菜单从模式条移除，仍在 View 菜单和 rail 里）。
+- **四级收纳（纯函数判定，同一宽度永远同一布局，无抖动）**：窗口变窄时——① 搜索框变图标；② 模式标签折叠成 chevron 菜单（省回 ~250 pt）；③ 六/五组控件从右向左逐个隐入省略号菜单；④ 极窄时只剩「折叠模式 + ••• + 右侧组」（约 360 pt 以上不重叠）。宽度估算对齐实际渲染（组间距 6 pt、簇前置 10 pt、省略号 36 pt、搜索与右侧组之间 12 pt），「••• 快靠近搜索图标就折叠」的判定不迟到。
+- **省略号菜单完整可用**：被隐藏的组在菜单里照常可操作（页码输入、缩放输入、旋转、页面显示菜单都保留），隐藏只是收纳不是降级。
+- **rail 让位**：模式条常驻承载视图控件后，rail 底部只剩「切换导航栏停靠」一个按钮；HideToolbar（工具栏隐藏）时 rail 恢复全部视图控件，不会出现两边都够不着的死角。
+- **快捷栏联动**（当日版本）：页面导航组曾随快捷栏显隐（阅读视图出现/快捷栏隐藏），次日按反馈撤销为常驻。
+- **rail 单页/双页切换**：旋转与「适合页面/宽度」之间的纯切换按钮（后被模式条簇取代移除）。
+
+**汉化补全**
+
+- **craft-i18n 仓库内嵌**：`craft-i18n/` 目录整体 vendor（411 文件，含此前的本地中文补充），0.22 旧 craft-i18n rev 缺失的翻译即刻可用。
+- **zh-hans/pdfcraft.tsv 补译 89 条**：0.22 独有的缺译按现有术语表对齐（工件/二值化/重新识别（OCR）/优化/工具栏等，hotbar 译「快捷栏」），全应用 1774 个 `tl!` key 对 zh-hans 目录 100% 覆盖。
+- **package.sh 读取内嵌翻译**：新增 `CRAFT_I18N_DIR` export（尊重外部已有值），打包产物自动带中文。
+
+### 修复
+
+**简体中文显示缺字（关键）**
+
+- **根因是字体而非翻译**：未设 `CRAFT_FONTS_DIR` 时 `crates/fonts/build.rs` 静默嵌入空字体表（构建无警告）；界面只剩 craft-ui 内嵌的 Noto Sans TC UI（繁体）+ BIZ UDPGothic（日文），简体专用字（欢/荐/扫/离/账/踪…）全部缺失。
+- **系统字体兜底在 macOS 26 失效**：运行时兜底按候选序第一个命中 `PingFangUI.ttc`（探测字在其 cmap 中，加载"成功"），但实测其轮廓表是 Apple 私有格式（`cidg`/`hvgl` + fvar，无 `glyf`、无标准 CFF），ab_glyph 画不出任何轮廓 → 每字渲染成空白；排在其后的 Hiragino Sans GB（CFF）与 STHeiti（TrueType）永远轮不到。
+- **修复**：craft-fonts checkout 恢复到仓库根（`.gitignore` 忽略，SHA-256 全部校验），package.sh 新增 `CRAFT_FONTS_DIR` export；LXGW WenKai Lite v1.530（TrueType，简体全覆盖）随构建嵌入，DMG 51M → 78M。
+
+**上游修复移植（26 个）**
+
+- **整 PR 三个**：#5986（redact 涂黑净化，+168 行 + 测试）、#5978（engine pictures）、#5964（automation paths/a11y/assemble；`paths::unused()` 改返回 `Result`，调用方同步）。
+- **单提交零冲突 23 个**：js 字段赋值走 Format 脚本回显、重复子表单 `_name`、organize 间接页标签样式与删除页书签、redact Sanitize 清除页面缩略图、fsType 嵌入位、xfa 无单位度量、print 表单内图像尺寸、edit Form artwork BBox、platform 标记 zone 不创建缺失文件、ui 文档脚本提示、measure 越界页码/负容差、automation Windows 单测与 XFA 报告、url 2.5.9（RUSTSEC-2026-0592）等。
+- **编译门禁真抓出错误**：pipe 系列带进来的 `a11y::with_warnings` 为私有 `fn`，`dispatch.rs` 解析失败——此前一次 clippy "0 错误" 是 ANSI 颜色码造成的假阴性；改 `pub(crate)` + 补 import 修复。
+
+### 变更
+
+**基线迁移（fork 建立，接 12-07）**
+
+- 提交 `e93f93a80`（迁移：图标管线/翻译/README/package.sh/rail/菜单/Read 模式等，462 文件）与 `1eed734b9`（上游修复移植，amend 含 `with_warnings` 修复）。
+- 首次编译打包通过三道门禁（cargo check 四 crate / 清空重建 / 产物时间戳），字库与翻译嵌入均实证。
+
+**模式条折叠判定修复**
+
+- **折叠过迟 + 省略号与搜索图标重叠**：原梯子顺序为「搜索变图标 → 隐组 → 模式折叠」，全隐状态下的估算门槛过低，折叠要等到 ••• 快贴上「文档属性」才触发；且估算与渲染存在系统性偏差（组间距 8→6 pt 等未计入项），egui 的 RTL 布局超宽时向左溢出压过左段内容。修复：梯子重排为「搜索变图标 → **模式折叠** → 隐组」，估算对齐渲染。
+
+## [0.22-2026-12-07]
+
+### 新增
+
+**fork 建立**
+
+- 以 **v0.22.0** 标签为基线创建 `my-patches-0.22` 分支（原仓库先整仓备份），动机：0.23 的 UI 问题多且拥挤。本地 `main` 保持纯上游镜像，`my-patches`（0.23.2 基线）继续独立存在。
+
+**图标管线**
+
+- 迁移 0.23 分支的整套应用图标资产：`pdfcraft-master` 母版 + 16/24/32/48/64/128/256/512 全套 hicolor、iconset 10 档、icns、ico、PdfCraft-Document 文档图标（共 39 个文件）；`ATTRIBUTION.toml` 补齐条目（SHA-256 实测）并重生成 `ATTRIBUTION.md`。
+
+**README 中文化**
+
+- 全文重译 595 行中文 README（自用 fork 口径），备份上游英文版为 `README.en.md`。
+
+### 变更
+
+**打包**
+
+- `packaging/macos/package.sh` 仅保留 aarch64 架构（仅 macOS Apple Silicon 自用），PdfCraft-Document.icns 进包。
+
+**应用内移除 Discord**
+
+- 标题栏 Discord 胶囊（文字 + 徽章 + 链接）整块删除；`controls_width` 相应缩小。README 中 Discord 相关内容一并移除。
+
+**rail 三项（导航栏）**
+
+- **页码组改纯物理页号**：无论文档是否有前言/补编等页码标签，一律显示并跳转物理位置（`1..=page_count`），tooltip「Page {p} of {n}」；删除文档页码标签匹配逻辑。
+- **删除「上一个视图 / 下一个视图」**按钮块及 `page_position` 函数与测试；保留上一页/下一页。
+- **缩放按钮竖排**：放大在上、缩小在下（rail 窄宽下的取舍）。
+
+**菜单重排**
+
+- 文件菜单「创建」条目（`create.blank` 移到首位）；视图菜单按 0.23 方案 C 重排：页面导览 ▸ / 页面显示 ▸ / 缩放 ▸ — 工具 ▸ / 显示隐藏 ▸ — 全屏/阅读模式 — 比较一级项 — 命令面板。0.22 缺 `view.first_page` 等命令，页面导览保持原样。
+
+**主页社区卡片默认隐藏**
+
+- 卡片代码保留（不删除），`community_card_closed: true` 初始隐藏，仅本次运行有效（不持久化，与上游一致）。
+
+**模式条 Read 模式**
+
+- 模式条末尾追加「Read mode」标签（`switch_mode` 已完整处理进入/退出的右栏恢复与编辑工具放下，无需改动）；折叠菜单特判同步简化。
+- 首选项「默认工作区」模式列表重排为 `所有工具 / 编辑 / 转换 / 电子签名 / 阅读`，与模式条顺序一致。
