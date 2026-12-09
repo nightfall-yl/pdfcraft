@@ -809,6 +809,10 @@ impl PdfCraftApp {
             self.notify_fmt("Couldn't write {name}: {e}", &[("name", name), ("e", tl!("the name is not a plain file name"))]);
             return;
         }
+        // The zone is read now, not once the folder is chosen: the picker doesn't stop the
+        // app, and `from`'s tab may close, forgetting its zone, before the answer comes.
+        #[cfg(not(target_arch = "wasm32"))]
+        let zone = from.and_then(|from| self.attachment_zones.get(&from).cloned());
         #[cfg(not(target_arch = "wasm32"))]
         {
             let write = move |app: &mut Self, dir: std::path::PathBuf| {
@@ -817,9 +821,11 @@ impl PdfCraftApp {
                         app.notify_fmt("Couldn't write {name}: {e}", &[("name", name), ("e", &e.to_string())]);
                         return;
                     }
-                    // Windows: each file made from `from` keeps the Mark-of-the-Web its tab recorded (#7888).
-                    if let Some(from) = from {
-                        app.mark_written_from(from, &dir.join(name));
+                    // Windows: each file carries the zone its tab recorded, kept in `zone` even
+                    // if the tab has closed since (#7888).
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(zone) = zone.as_deref() {
+                        PdfCraftApp::mark_written(&dir.join(name), zone);
                     }
                 }
                 if named.len() == 1 {
