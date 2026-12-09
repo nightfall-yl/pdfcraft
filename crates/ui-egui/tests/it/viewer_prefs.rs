@@ -65,7 +65,9 @@ fn shown(h: &Harness<'static, PdfCraftApp>) -> (bool, bool, bool) {
     (
         h.query_by_label("Find tools and commands").is_some(),
         h.query_by(|n| n.role() == egui::accesskit::Role::MenuItem && n.label().as_deref() == Some("File")).is_some(),
-        h.query_by_label("Toggle fit page / fit width").is_some(),
+        // 自用 fork: the fit toggle lives on the mode bar too, so probe the rail by its dock button,
+        // which HideWindowUI (the side panels) hides.
+        h.query_by_label("Dock navigation rail on Left").is_some(),
     )
 }
 

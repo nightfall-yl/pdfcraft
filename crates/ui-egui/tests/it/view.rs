@@ -259,7 +259,10 @@ fn page_gaps_comparison_harness() -> Harness<'static, PdfCraftApp> {
 fn page_gaps_comparison_menu_preserves_the_active_panes_choice() {
     use egui_kittest::kittest::Queryable;
     let mut h = page_gaps_comparison_harness();
-    h.get_by_label_contains("Page display").click();
+    // 自用 fork: the rail keeps its Page display menu only while the toolbar is hidden; the View
+    // menu runs the same commands.
+    crate::support::open_menu(&mut h, "View");
+    crate::support::menu_row(&h, "Page display").hover();
     h.run_steps(2);
     h.get_by_label("Show gaps between pages").click();
     h.run_steps(4);
@@ -303,7 +306,9 @@ fn page_gaps_menu_joins_pages_without_a_shadow_at_the_seam() {
     use egui_kittest::kittest::Queryable;
     let _gpu = gpu();
     let mut h = harness(&[("layout", "continuous"), ("zoom", "50"), ("theme", "light")]);
-    h.get_by_label_contains("Page display").click();
+    // 自用 fork: the View menu runs the Page display commands (the rail keeps its menu only while the toolbar is hidden).
+    crate::support::open_menu(&mut h, "View");
+    crate::support::menu_row(&h, "Page display").hover();
     h.run_steps(3);
     h.get_by_label("Show gaps between pages").click();
     h.run_steps(4);
@@ -1418,14 +1423,17 @@ fn rail_page_display_menu_offers_acrobats_view_choices() {
     use pdfcraft_ui_egui::canvas::{Fit, PageLayout};
     let mut h = harness(&[]);
     h.run_steps(4);
-    let pick = |h: &mut Harness<'static, PdfCraftApp>, item: &str| {
-        h.get_by_label_contains("Page display:").click();
+    let pick = |h: &mut Harness<'static, PdfCraftApp>, item: &str, menu: &str| {
+        // 自用 fork: the rail keeps its Page display menu only while the toolbar is hidden; the View
+        // menu offers the same choices, with Actual size and page level under Zoom.
+        crate::support::open_menu(h, "View");
+        crate::support::menu_row(h, menu).hover();
         h.run_steps(3);
         h.get_by_label(item).click();
         h.run_steps(4);
     };
     let shown = |h: &Harness<'static, PdfCraftApp>| (h.state().views[0].layout, h.state().views[0].continuous(), h.state().views[0].fit);
-    pick(&mut h, "Fit one full page");
+    pick(&mut h, "Fit one full page", "Page display");
     assert_eq!(shown(&h), (PageLayout::Single, false, Fit::Page), "one full page at a time, not scrolling");
     // The whole page fits at once, so the wheel turns pages without zooming out first.
     let at = h.state().views[0].viewport_rect().center();
@@ -1434,11 +1442,11 @@ fn rail_page_display_menu_offers_acrobats_view_choices() {
     h.event(wheel(MouseWheelUnit::Line, -1.0, TouchPhase::Move));
     h.run_steps(4);
     assert_eq!(h.state().views[0].current, 1);
-    pick(&mut h, "Actual size");
+    pick(&mut h, "Actual size", "Zoom");
     assert_eq!((h.state().views[0].fit, h.state().views[0].zoom), (Fit::None, 1.0));
-    pick(&mut h, "Zoom to page level");
+    pick(&mut h, "Zoom to page level", "Zoom");
     assert_eq!(h.state().views[0].fit, Fit::Page);
-    pick(&mut h, "Fit to width scrolling");
+    pick(&mut h, "Fit to width scrolling", "Page display");
     assert_eq!(shown(&h), (PageLayout::Single, true, Fit::Width), "single page, scrolling continuously");
 }
 
@@ -1447,7 +1455,9 @@ fn rail_page_display_button_switches_layouts() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness(&[]);
     h.run_steps(4);
-    h.get_by_label_contains("Page display").click();
+    // 自用 fork: the rail keeps its Page display menu only while the toolbar is hidden; the View menu runs the same commands.
+    crate::support::open_menu(&mut h, "View");
+    crate::support::menu_row(&h, "Page display").hover();
     h.run_steps(3);
     h.get_by_label("Single page").click();
     h.run_steps(4);

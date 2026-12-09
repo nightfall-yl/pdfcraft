@@ -4,7 +4,7 @@
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use pdfcraft_engine::field_table::TableColumn;
 use pdfcraft_ui_egui::{Dialog, PdfCraftApp, QuickTool};
 
@@ -1711,8 +1711,11 @@ fn the_calculation_order_is_moved_dragged_and_fixed() {
     assert_eq!(undo_label(&h).as_deref(), Some("Set calculation order"));
     assert!(h.query_by_label("Every field calculates after the fields it reads.").is_some());
     assert!(h.query_by_label("Fix order").is_none());
-    // Its Undo takes Fix order back.
-    h.get_by_label("Undo").click();
+    // Its Undo takes Fix order back; the card's Undo is the clickable "Undo" label, not the hotbar's button.
+    h.query_all_by(|n| n.role() == Role::Label && (n.value().as_deref() == Some("Undo") || n.label().as_deref() == Some("Undo")))
+        .next()
+        .expect("the card's Undo")
+        .click();
     h.run_steps(3);
     assert_eq!(order(&h), ["other", "total", "sub"]);
     // A row selects its field.
@@ -1942,7 +1945,10 @@ fn a_formula_reading_a_missing_field_has_its_own_card() {
     h.state_mut().apply_edit(Edit::SetCalculationOrder { names: vec!["rows".into(), "sub".into()] });
     h.run_steps(3);
     assert!(h.query_by_label("Every field calculates after the fields it reads.").is_none(), "still no all-clear");
-    h.get_by_label("Undo").click();
+    h.query_all_by(|n| n.role() == Role::Label && (n.value().as_deref() == Some("Undo") || n.label().as_deref() == Some("Undo")))
+        .next()
+        .expect("the card's Undo")
+        .click();
     h.run_steps(3);
     let order: Vec<String> = {
         let s = h.state();

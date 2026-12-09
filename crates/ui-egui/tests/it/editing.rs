@@ -139,7 +139,8 @@ fn organize_page_range_rejects_invalid_input_and_escape_cancels_without_clearing
 fn organize_tool_opens_the_overview_directly_and_can_be_reentered() {
     let mut h = harness(12, |_| {});
     assert!(!h.state().views[0].organize);
-    h.get_by_label("Organize pages").click();
+    // The rail also offers "Organize pages" at the window's right edge; the tool card sits left of it.
+    h.get_all_by_label("Organize pages").find(|n| n.rect().right() <= 1350.0).unwrap().click();
     h.run_steps(3);
     assert!(h.state().views[0].organize);
     h.get_by_label("Page 1");

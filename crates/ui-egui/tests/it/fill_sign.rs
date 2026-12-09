@@ -840,7 +840,7 @@ fn undo_button_and_ctrl_z_take_back_one_drawn_stroke_at_a_time() {
     h.state_mut().signature = Some(drawn);
     assert!(h.state_mut().execute("sign.fill.signature.change"));
     h.run_steps(2);
-    h.get_by_label("Undo").click();
+    h.query_all_by_label("Undo").find(|n| !n.accesskit_node().is_disabled()).expect("the editor's Undo").click();
     h.run_steps(2);
     assert_eq!(h.state().signature_draft.strokes.len(), 2);
     h.key_press(egui::Key::Z);

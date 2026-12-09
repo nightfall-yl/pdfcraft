@@ -354,20 +354,6 @@ fn type_key(h: &mut Harness<'static, PdfCraftApp>, key: egui::Key, letter: &str)
     h.run_steps(2);
 }
 
-/// The open pop-up windows on screen whose comment is by `author`: `NoteWindow`'s access nodes,
-/// labelled with the comment's kind and author ("Note – Tester").
-fn popup_windows<'a>(h: &'a Harness<'static, PdfCraftApp>, author: &str) -> Vec<egui_kittest::Node<'a>> {
-    let tail = format!("– {author}");
-    h.query_all_by(move |n| n.role() == Role::Group && n.label().is_some_and(|l| l.ends_with(&tail))).collect()
-}
-
-/// The window rect of the only pop-up of `author`'s comment, in screen points.
-fn popup_rect(h: &Harness<'static, PdfCraftApp>, author: &str) -> egui::Rect {
-    let windows = popup_windows(h, author);
-    assert_eq!(windows.len(), 1, "one pop-up of {author}'s comment");
-    windows[0].rect()
-}
-
 /// Highlight glyphs `from..to` of page 1's text with the highlighter.
 fn highlight_text(h: &mut Harness<'static, PdfCraftApp>, from: usize, to: usize) {
     let (a, b) = {
@@ -1890,7 +1876,7 @@ fn one_reply_is_deleted_from_its_menu_and_the_thread_stays() {
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
     h.event(egui::Event::Text("Right reply, reworded".into()));
     h.run_steps(2);
-    h.query_all_by_label("Post").find(|n| !n.accesskit_node().is_disabled()).expect("the editor's Post").click();
+    h.get_by_label("Save").click();
     h.run_steps(3);
     assert_eq!(texts(&h), ["The comment", "Right reply, reworded", "Accepted set by Ben"]);
 
@@ -4143,9 +4129,7 @@ fn a_double_click_opens_a_notes_pop_up_which_drags_and_closes() {
     assert_eq!(h.state().session.get(h.state().views[0].id).unwrap().can_undo(), Some("Move comment pop-up"));
 
     // Close it.
-    let window = popup_rect(&h, "Tester");
-    let close = h.query_all_by_label("Close").map(|n| n.rect().center()).find(|c| window.contains(*c)).expect("the window's ×");
-    click(&mut h, close);
+    h.get_by_label("Close").click();
     h.run_steps(4);
     let note = comments(&h).into_iter().find(|a| a.subtype == "Text").expect("the note");
     assert_eq!(note.popup.map(|p| p.open), Some(false));

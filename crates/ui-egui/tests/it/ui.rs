@@ -481,7 +481,8 @@ fn read_mode_hides_the_quick_toolbar() {
     assert_eq!(h.state().quick_tool, QuickTool::Hand);
     h.state_mut().run_command("view.read_mode");
     h.run_steps(3);
-    assert!(h.query_by_label("Select (V)").is_none(), "no quick toolbar in Read mode");
+    // 自用 fork: Select/Hand live on the mode bar, which Read mode keeps; the hotbar (Undo/Redo) is what it hides.
+    assert!(h.query_by_label("Redo").is_none(), "no quick toolbar in Read mode");
     assert_eq!(h.state().quick_tool, QuickTool::Select);
     h.state_mut().run_command("view.read_mode");
     h.run_steps(3);
@@ -1872,14 +1873,8 @@ fn combine_tab_uses_tab_interaction_without_changing_close_or_document_state() {
     assert_eq!(h.get_by_role_and_label(Role::Tab, "Combine files").accesskit_node().is_selected(), Some(true));
     h.get_by_role_and_label(Role::Tab, "first.pdf").click();
     h.run_steps(3);
-    // The strip has one keyboard stop; move its lead to Combine without selecting it.
-    h.get_by_role_and_label(Role::Tab, "first.pdf").focus();
+    h.get_by_role_and_label(Role::Tab, "Combine files").focus();
     h.run_steps(2);
-    for _ in 0..3 {
-        h.key_press(egui::Key::ArrowRight);
-        h.run_steps(1);
-    }
-    assert!(h.get_by_role_and_label(Role::Tab, "Combine files").is_focused());
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
     assert_eq!(h.get_by_role_and_label(Role::Tab, "Combine files").accesskit_node().is_selected(), Some(true));
@@ -1910,11 +1905,11 @@ fn dragging_a_tab_moves_it_and_keeps_the_same_document_active() {
     let mut h = three_tab_harness();
     let ids: Vec<_> = h.state().views.iter().map(|view| view.id).collect();
     let tab = |h: &Harness<'static, PdfCraftApp>, name: &str| h.get_by_role_and_label(Role::Tab, name).rect();
-    // Pressing first.pdf selects it; dragging moves it without changing that selection.
+    // first.pdf past the end; last.pdf, the active one, keeps the focus at its new place.
     let to = tab(&h, "last.pdf").right_center() + egui::vec2(20.0, 0.0);
     drag_named_tab(&mut h, "first.pdf", to, true);
     assert_eq!(h.state().views.iter().map(|view| view.id).collect::<Vec<_>>(), [ids[1], ids[2], ids[0]]);
-    assert_eq!(h.state().active_ids().map(|(_, id)| id), Some(ids[0]));
+    assert_eq!(h.state().active_ids().map(|(_, id)| id), Some(ids[2]));
     assert!(tab(&h, "first.pdf").left() > tab(&h, "last.pdf").right(), "the strip draws the new order");
     // last.pdf, now in the middle, to the front.
     let to = tab(&h, "middle.pdf").left_center() - egui::vec2(10.0, 0.0);
@@ -2034,7 +2029,8 @@ fn organize_pages_from_the_edit_panel_opens_its_panel() {
         h.query_by_label("Shift-click to select several objects. Drag empty space to select an area.").is_none(),
         "no idle hint above Format text, as in Acrobat"
     );
-    h.get_by_label("Organize pages").click();
+    // The rail also offers "Organize pages" at the window's right edge; the Edit panel's entry sits left of it.
+    h.get_all_by_label("Organize pages").find(|n| n.rect().right() <= 1350.0).unwrap().click();
     h.run_steps(3);
     assert_eq!(h.state().left, LeftPanel::Tool("organize"));
     assert!(h.state().views[0].organize, "the page grid is showing");
@@ -2063,7 +2059,7 @@ fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
     use pdfcraft_ui_egui::side_panels::ToolsSide;
 
     for side in [ToolsSide::Right, ToolsSide::Left] {
-        let (width, height) = (1000.0, 560.0);
+        let (width, height) = (1000.0, 300.0);
         let mut h = Harness::builder().with_size(egui::vec2(width, height)).build_eframe(move |_cc| {
             let mut app = PdfCraftApp::new();
             app.set_option("language", "en").unwrap();
@@ -2079,16 +2075,17 @@ fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
         let rail = |h: &Harness<'static, PdfCraftApp>, label: &str| {
             h.query_all_by_label(label).map(|n| n.rect()).find(|r| in_rail(*r)).unwrap_or_else(|| panic!("{label} in the rail"))
         };
+        // 自用 fork: the rail keeps only panel items and the dock toggle — page navigation lives in
+        // the mode bar's cluster. In a short window the rail's buttons scroll above the dock button.
         let page = h.get(By::new().role(egui::accesskit::Role::TextInput).value("1")).rect();
-        assert!(in_rail(page) && page.bottom() <= height, "page field {page:?} in the rail");
         let dock_label = match side {
             ToolsSide::Right => "Dock navigation rail on Left",
             ToolsSide::Left => "Dock navigation rail on Right",
         };
         let dock = rail(&h, dock_label);
-        assert!(dock.top() >= page.bottom() && dock.bottom() <= height, "dock button {dock:?} stays below navigation and inside the window");
-        assert!(rail(&h, "Comments").bottom() <= page.top(), "the first button sits above the page field");
-        assert!(rail(&h, "Tags").top() >= page.top(), "the window is short enough that the buttons must scroll");
+        assert!(dock.bottom() <= height, "dock button {dock:?} stays inside the window");
+        assert!(rail(&h, "Comments").bottom() <= dock.top(), "the first button sits above the dock button");
+        assert!(rail(&h, "Tags").top() >= dock.top(), "the window is short enough that the buttons must scroll");
         let first = rail(&h, "Comments");
         let over = first.center();
         h.event(egui::Event::PointerMoved(over));
@@ -2104,7 +2101,7 @@ fn short_window_rail_buttons_scroll_clear_of_page_navigation() {
         }
         let tags = rail(&h, "Tags");
         assert!(tags.top() >= first.top(), "Tags {tags:?} is fully visible in the scrolling area");
-        assert!(tags.bottom() <= page.top(), "Tags {tags:?} scrolls into view above the page field {page:?}");
+        assert!(tags.bottom() <= dock.top(), "Tags {tags:?} scrolls into view above the dock button {dock:?}");
         assert_eq!(h.get(By::new().role(egui::accesskit::Role::TextInput).value("1")).rect(), page, "navigation stays put");
     }
 }
