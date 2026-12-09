@@ -988,7 +988,7 @@ fn mode_bar_nav_group(ui: &mut egui::Ui, t: &Tokens, view: &mut DocView, page_co
             }
             view.page_input = view.current_page_label(physical.get(view.current).map(String::as_str));
         }
-        ui.label(egui::RichText::new(page_count.to_string()).font(theme::medium(12.0)).color(t.text_muted)).on_hover_text(of);
+        ui.label(egui::RichText::new(page_count.to_string()).font(theme::medium(12.0)).color(t.text)).on_hover_text(of);
     });
 }
 

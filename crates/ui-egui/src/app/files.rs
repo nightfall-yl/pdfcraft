@@ -594,12 +594,14 @@ impl PdfCraftApp {
         match self.open_bytes(name, None, bytes) {
             // Opening bytes adds their tab at once (unless a password is asked for first).
             Ok(()) if self.views.len() > before => {
-                let id = self.views.last().unwrap().id;
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(zone) = zone {
-                    self.attachment_zones.insert(id, zone);
+                let id = self.views.last().map(|v| v.id);
+                if let Some(id) = id {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(zone) = zone {
+                        self.attachment_zones.insert(id, zone);
+                    }
                 }
-                Ok(Some(id))
+                Ok(id)
             }
             Ok(()) => Ok(None),
             Err(e) => Err(e),
