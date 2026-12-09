@@ -2026,6 +2026,12 @@ fn in_panel_view(h: &Harness<'static, PdfCraftApp>, r: egui::Rect) -> bool {
     h.state().views[0].pages_panel.expect("the Pages panel is shown").contains_rect(r)
 }
 
+/// Whether page `n`'s thumbnail is wholly in the Pages panel's view. The panel builds only the
+/// thumbnails near its view, so one it has not built is out of sight.
+fn thumbnail_in_view(h: &Harness<'static, PdfCraftApp>, n: usize) -> bool {
+    h.get_all_by_label(&format!("Page {n}")).find(|t| t.rect().left() > 1000.0).is_some_and(|node| in_panel_view(h, node.rect()))
+}
+
 #[test]
 fn pages_panel_thumbnail_size_controls_show_more_pages_and_keep_the_selection() {
     let mut h = pages_panel_harness(&[(200, 300); 30]);

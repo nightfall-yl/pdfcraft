@@ -354,6 +354,20 @@ fn type_key(h: &mut Harness<'static, PdfCraftApp>, key: egui::Key, letter: &str)
     h.run_steps(2);
 }
 
+/// The open pop-up windows on screen whose comment is by `author`: `NoteWindow`'s access nodes,
+/// labelled with the comment's kind and author ("Note – Tester").
+fn popup_windows<'a>(h: &'a Harness<'static, PdfCraftApp>, author: &str) -> Vec<egui_kittest::Node<'a>> {
+    let tail = format!("– {author}");
+    h.query_all_by(move |n| n.role() == Role::Group && n.label().is_some_and(|l| l.ends_with(&tail))).collect()
+}
+
+/// The window rect of the only pop-up of `author`'s comment, in screen points.
+fn popup_rect(h: &Harness<'static, PdfCraftApp>, author: &str) -> egui::Rect {
+    let windows = popup_windows(h, author);
+    assert_eq!(windows.len(), 1, "one pop-up of {author}'s comment");
+    windows[0].rect()
+}
+
 /// Highlight glyphs `from..to` of page 1's text with the highlighter.
 fn highlight_text(h: &mut Harness<'static, PdfCraftApp>, from: usize, to: usize) {
     let (a, b) = {
@@ -5274,11 +5288,11 @@ fn copied_comments_paste_onto_another_page_where_they_were() {
         cv.select_only((0, 0));
         cv.toggle((0, 1));
     }
-    assert!(h.execute("comment.copy"));
+    assert!(h.state_mut().execute("comment.copy"));
     h.state_mut().views[0].go_to_page(1);
     h.run_steps(2);
     let notice = h.state().toast.clone();
-    assert!(h.execute("comment.paste"));
+    assert!(h.state_mut().execute("comment.paste"));
     h.run_steps(2);
     assert!(h.state().views[0].comments.gesture.is_none(), "placed at once, not hung on the pointer");
     assert_ne!(h.state().toast.clone(), notice, "the paste is announced");
@@ -5300,14 +5314,14 @@ fn copied_comments_paste_onto_another_page_where_they_were() {
     let count = annots.len();
     h.state_mut().views[0].go_to_page(0);
     h.run_steps(2);
-    assert!(h.execute("comment.paste"));
+    assert!(h.state_mut().execute("comment.paste"));
     assert!(h.state().views[0].comments.gesture.is_some(), "on their own page they wait for a click");
     assert_eq!(h.state().session.get(id).unwrap().info.annotations.len(), count, "nothing placed yet");
     // Pasting again on another page places the copies there and lets the waiting bundle go, so
     // the next click adds nothing.
     h.state_mut().views[0].go_to_page(1);
     h.run_steps(2);
-    assert!(h.execute("comment.paste"));
+    assert!(h.state_mut().execute("comment.paste"));
     assert!(h.state().views[0].comments.gesture.is_none(), "the waiting bundle is let go");
 }
 
