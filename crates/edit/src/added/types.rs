@@ -151,9 +151,16 @@ pub struct AddedText {
     pub rect: [f64; 4],
     pub text: String,
     pub family: Family,
+    /// A bundled craft-fonts face (its family name, e.g. "Noto Sans CJK SC") the whole box draws
+    /// with: every run shaped with the face's glyphs as Type 3 outlines, Latin included. `None`
+    /// keeps the standard font for WinAnsi text and the craft-fonts faces for what it can't draw.
+    pub face: Option<String>,
     pub bold: bool,
     pub italic: bool,
     pub size: f64,
+    /// Line height as a multiple of `size`: 1.2 is single spacing, which is also what items
+    /// written before leading existed draw with.
+    pub leading: f64,
     /// The RGB colour: what the text is painted in, unless it has an [`AddedText::ink`] this is
     /// the look of.
     pub color: [f64; 3],
@@ -221,9 +228,11 @@ impl Default for AddedText {
             rect: [0.0; 4],
             text: String::new(),
             family: Family::Helvetica,
+            face: None,
             bold: false,
             italic: false,
             size: 12.0,
+            leading: 1.2,
             color: [0.0; 3],
             ink: None,
             align: Align::Left,

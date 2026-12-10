@@ -20,6 +20,27 @@ pub fn is_thai(c: char) -> bool {
     matches!(u32::from(c), 0x0E00..=0x0E7F)
 }
 
+/// The Han ranges the Chinese document face draws: the CJK radicals, symbols, punctuation, kana
+/// and ideographs, the compatibility ideographs and forms, and the supplementary ideographic
+/// planes. The same blocks [`crate::linebreak`-style wrapping](crate) breaks between.
+pub fn is_han(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x20000..=0x3FFFD
+    )
+}
+
+/// Why Chinese text can't be drawn, for a message an agent or user can act on.
+pub fn han_message(e: GlyphError, text: &str) -> String {
+    match e {
+        GlyphError::NoFont => "Chinese text needs a Chinese font, and this build has none; rebuild with CRAFT_FONTS_DIR pointing to a \
+                               craft-fonts checkout with a Hans face"
+            .into(),
+        GlyphError::Missing => format!("the Chinese font can't show \"{text}\""),
+        GlyphError::TooComplex => "the Chinese glyphs are too complex; use shorter text".into(),
+    }
+}
+
 /// Thai vowel signs and tone marks drawn on the consonant before them, and Sara Am, which the
 /// face splits over it: a line never breaks before one, so a mark stays on its letter.
 pub fn joins_previous(c: char) -> bool {
@@ -41,7 +62,7 @@ pub fn thai_message(e: GlyphError, text: &str) -> String {
 /// font: a Latin, Greek or Cyrillic character WinAnsiEncoding lacks (`Γ`, `ř`, `ж`) that the face
 /// has. Line breaks and Thai never are.
 pub fn latin_fallback(c: char) -> bool {
-    !matches!(c, '\n' | '\r') && !is_thai(c) && !crate::win_ansi_encodable(c) && latin_has(c)
+    !matches!(c, '\n' | '\r') && !is_thai(c) && !is_han(c) && !crate::win_ansi_encodable(c) && latin_has(c)
 }
 
 /// Why the bundled Inter face can't draw `text`, for a message an agent or user can act on.
@@ -459,6 +480,7 @@ fn type3_font(clusters: &[&ShapedCluster], outlines: &HashMap<(ShapedScript, u32
                 ShapedScript::Arabic => "Arabic",
                 ShapedScript::Hebrew => "Hebrew",
                 ShapedScript::Thai => "Thai",
+                ShapedScript::Han => "Chinese",
                 ShapedScript::Latin => "Inter",
             },
             |f| f.family,

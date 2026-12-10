@@ -28,6 +28,10 @@ pub enum ShapedScript {
     Arabic,
     Hebrew,
     Thai,
+    /// Han ideographs, and the CJK punctuation and kana the document face draws beside them:
+    /// shaped with the first `Hans` craft-fonts face (Noto Sans CJK SC when present), beside the
+    /// standard font that draws the rest.
+    Han,
     /// Latin, Greek and Cyrillic letters in the bundled Inter face
     /// ([`crate::document_latin_fonts`]), which every build has: for the ones WinAnsiEncoding
     /// lacks, beside the standard font that draws the rest.
@@ -40,6 +44,7 @@ impl ShapedScript {
             Self::Arabic => crate::document_arabic_font(),
             Self::Hebrew => crate::document_hebrew_font(false),
             Self::Thai => crate::document_thai_font(),
+            Self::Han => crate::document_han_font(),
             Self::Latin => crate::document_latin_fonts(false).into_iter().next(),
         }
     }
@@ -49,11 +54,13 @@ fn face(script: ShapedScript) -> Option<&'static (FontRef<'static>, ShaperData)>
     static FACE: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static HEBREW: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static THAI: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static HAN: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static LATIN: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     let cache = match script {
         ShapedScript::Arabic => &FACE,
         ShapedScript::Hebrew => &HEBREW,
         ShapedScript::Thai => &THAI,
+        ShapedScript::Han => &HAN,
         ShapedScript::Latin => &LATIN,
     };
     cache
@@ -90,6 +97,18 @@ pub fn shape_hebrew(text: &str, rtl: bool) -> Result<Vec<ShapedCluster>, GlyphEr
 
 pub fn thai_has(c: char) -> bool {
     face(ShapedScript::Thai).is_some_and(|(font, _)| font.charmap().map(c).is_some())
+}
+
+/// Whether the Chinese document face has a glyph for `c` (false without the face).
+pub fn han_has(c: char) -> bool {
+    face(ShapedScript::Han).is_some_and(|(font, _)| font.charmap().map(c).is_some_and(|g| g.to_u32() != 0))
+}
+
+/// Shape Han `text` with the Chinese document face, one cluster per character (CJK has no
+/// contextual forms; the shaper keeps each character's own glyph and advance).
+/// [`GlyphError::NoFont`] without the face; [`GlyphError::Missing`] when it lacks a character.
+pub fn shape_han(text: &str) -> Result<Vec<ShapedCluster>, GlyphError> {
+    shape_script(text, false, ShapedScript::Han)
 }
 
 /// Shape Thai with grapheme clusters so Sara Am decomposition and stacked marks keep their
@@ -141,16 +160,17 @@ fn shape_script(text: &str, rtl: bool, kind: ShapedScript) -> Result<Vec<ShapedC
         ShapedScript::Arabic => script::ARABIC,
         ShapedScript::Hebrew => script::HEBREW,
         ShapedScript::Thai => script::THAI,
+        ShapedScript::Han => script::HAN,
         ShapedScript::Latin => match latin_run(text) {
             LatinRun::Greek => script::GREEK,
             LatinRun::Cyrillic => script::CYRILLIC,
             LatinRun::Latin => script::LATIN,
         },
     });
-    // Preserve the historical Arabic per-character mapping; Hebrew, Thai and Latin marks stay with their base.
+    // Preserve the historical Arabic per-character mapping; Hebrew, Thai, Han and Latin marks stay with their base.
     buffer.set_cluster_level(match kind {
         ShapedScript::Arabic => BufferClusterLevel::Characters,
-        ShapedScript::Hebrew | ShapedScript::Thai | ShapedScript::Latin => BufferClusterLevel::MonotoneGraphemes,
+        ShapedScript::Hebrew | ShapedScript::Thai | ShapedScript::Han | ShapedScript::Latin => BufferClusterLevel::MonotoneGraphemes,
     });
     let shaped = shaper.shape(buffer, ShapeOptions::new());
     // Clusters are byte offsets into `text`; a cluster shows the characters up to the next one.

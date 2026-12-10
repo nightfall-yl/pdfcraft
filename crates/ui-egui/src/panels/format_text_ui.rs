@@ -28,8 +28,16 @@ pub(crate) enum FontChoice {
     Family(FontFamily),
     /// Load font…: pick a font file.
     Load,
+    /// A face bundled with the app (craft-fonts), by index into `pdfcraft_fonts::CRAFT_FONTS`.
+    Bundled(usize),
     /// A font file installed on this computer.
     Installed(std::path::PathBuf),
+}
+
+/// The bundled Simplified Chinese face (Noto Sans CJK SC) and its index into `CRAFT_FONTS`, the
+/// font list's fixed extra choice. `None` when built without craft-fonts or on the web.
+fn bundled_noto() -> Option<(usize, &'static pdfcraft_fonts::CraftFont)> {
+    pdfcraft_fonts::CRAFT_FONTS.iter().enumerate().find(|(_, f)| f.family == "Noto Sans CJK SC")
 }
 
 /// What the font list offers and shows.
@@ -39,6 +47,9 @@ pub(crate) struct Fonts<'a> {
     pub sources: Option<&'a [(String, String)]>,
     /// The name the list shows for the current choice.
     pub shown: String,
+    /// Whether the list offers the bundled Noto Sans CJK SC face as a fixed choice (added text,
+    /// which draws the whole box with it).
+    pub noto: bool,
     pub mixed_size: bool,
 }
 
@@ -167,8 +178,19 @@ pub(crate) fn panel(
                     }
                     ui.separator();
                 }
+                // The bundled Simplified Chinese face sits beside the standard families: editing
+                // existing text needs it to show (and apply) characters WinAnsi can't, and added
+                // text draws the whole box with it.
+                if (fonts.sources.is_some() || fonts.noto)
+                    && let Some((index, font)) = bundled_noto()
+                    && ui.selectable_label(fonts.noto && look.face.as_deref() == Some(font.family), font.family).clicked()
+                {
+                    out.font = Some(FontChoice::Bundled(index));
+                }
                 for f in [FontFamily::Helvetica, FontFamily::Times, FontFamily::Courier] {
-                    if ui.selectable_label(fonts.sources.is_none() && look.family == f, f.label()).clicked() {
+                    // A named face owns the box's look: the standard families then show unselected,
+                    // so exactly one entry highlights.
+                    if ui.selectable_label(fonts.sources.is_none() && look.face.is_none() && look.family == f, f.label()).clicked() {
                         out.font = Some(FontChoice::Family(f));
                     }
                 }
@@ -349,33 +371,47 @@ pub(crate) fn panel(
     // translation of "Mixed" in the size field) widens the panel's layout.
     let half = ((width - 2.0 * LABEL_ICON - 8.0 - 3.0 * GAP) / 2.0).max(40.0);
     let editing = extras.is_some();
+    // Line spacing is always live: existing text keeps it in the extras (0 = Auto, the block's
+    // own leading), a text box being typed carries its own. Paragraph spacing is the text
+    // editor's (added text has no space between paragraphs), so its half alone stays gated.
     let mut fallback = Extras::default();
     let e = extras.as_deref_mut().unwrap_or(&mut fallback);
-    ui.add_enabled_ui(editing, |ui| {
-        row(ui, |ui| {
-            let label = labelled_icon(ui, t, "arrow-up-down", tl!("Line spacing"));
-            let own = tl!("Auto").to_string();
-            let shown = if e.line_spacing == 0.0 { own.clone() } else { number(e.line_spacing) };
-            outlined(ui, |ui| {
-                // The column is `half` wide in every language: a longer "Auto" is cut short (the
-                // menu and the tooltip have it whole).
-                ui.set_max_width(half);
-                let spacing_resp = craft_ui::ComboBox::from_id_salt("format-line-spacing")
-                    .selected_text(centred(ui, &shown))
-                    .width(half)
-                    .wrap_mode(egui::TextWrapMode::Truncate)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut e.line_spacing, 0.0, own.as_str());
-                        for v in LINE_SPACINGS {
-                            ui.selectable_value(&mut e.line_spacing, v, number(v));
-                        }
-                    })
-                    .response
-                    .labelled_by(label.id);
-                spacing_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), tl!("Line spacing")));
-                spacing_resp.on_hover_text(&shown);
-            });
-            ui.add_space(8.0);
+    row(ui, |ui| {
+        let label = labelled_icon(ui, t, "arrow-up-down", tl!("Line spacing"));
+        let own = tl!("Auto").to_string();
+        let (mut value, auto) = match extras.as_deref_mut() {
+            Some(e) => (e.line_spacing, e.line_spacing == 0.0),
+            None => (look.leading, false),
+        };
+        let shown = if auto { own.clone() } else { number(value) };
+        let menu = outlined(ui, |ui| {
+            ui.set_max_width(half);
+            // The column is `half` wide in every language: a longer "Auto" is cut short (the
+            // menu and the tooltip have it whole).
+            craft_ui::ComboBox::from_id_salt("format-line-spacing")
+                .selected_text(centred(ui, &shown))
+                .width(half)
+                .wrap_mode(egui::TextWrapMode::Truncate)
+                .show_ui(ui, |ui| {
+                    if extras.is_some() {
+                        ui.selectable_value(&mut value, 0.0, own.as_str());
+                    }
+                    for v in LINE_SPACINGS {
+                        ui.selectable_value(&mut value, v, number(v));
+                    }
+                })
+                .response
+                .labelled_by(label.id)
+        })
+        .inner;
+        match extras.as_deref_mut() {
+            Some(e) => e.line_spacing = value,
+            None => look.leading = value,
+        }
+        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tl!("Line spacing")));
+        menu.on_hover_text(shown.clone());
+        ui.add_space(8.0);
+        ui.add_enabled_ui(editing, |ui| {
             let label = labelled_icon(ui, t, "pilcrow", tl!("Paragraph spacing"));
             let spacing = Number { value: &mut e.paragraph_spacing, range: PARAGRAPH_SPACING_RANGE, speed: 0.5, suffix: " pt" };
             number_with_presets(ui, spacing, &PARAGRAPH_SPACINGS, half, (label.id, tl!("Paragraph spacing")))
@@ -656,7 +692,7 @@ mod typed_size_tests {
                     ready = true;
                     return;
                 }
-                let fonts = Fonts { sources: Some(&[]), shown: tl!("Mixed").into(), mixed_size: true };
+                let fonts = Fonts { sources: Some(&[]), shown: tl!("Mixed").into(), noto: false, mixed_size: true };
                 panel(ui, &Tokens::get(ui.ctx()), look, None, fonts, None);
             },
             AddedText::default(),

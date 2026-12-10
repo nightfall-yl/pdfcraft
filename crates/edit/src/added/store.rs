@@ -50,9 +50,12 @@ fn parse(doc: &Document, d: &Dict) -> Option<Content> {
                 rect,
                 text,
                 family,
+                face: d.get(b"Face").and_then(|f| doc.resolve(f).as_string().map(|s| s.to_text())),
                 bold,
                 italic,
                 size: d.get(b"Size").and_then(Object::as_f64).unwrap_or(12.0),
+                // Items written before leading draw at single spacing.
+                leading: d.get(b"Leading").and_then(Object::as_f64).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.2),
                 color: if c.len() == 3 { [c[0], c[1], c[2]] } else { [0.0; 3] },
                 ink: ink(doc, d),
                 align,

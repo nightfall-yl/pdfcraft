@@ -4,6 +4,30 @@
 
 > 0.23 分支的对应变更见 `my-patches` 分支的 CHANGELOG.md。
 
+## [0.22-2026-12-10]
+
+### 新增
+
+**PDF 编辑中文支持（思源黑体）**
+
+- **内嵌 Noto Sans CJK SC**：加入 native 构建 CJK 嵌入白名单（16 MiB 上限内，二进制 +15.7 MB），与霞鹜文楷并存。
+- **编辑已有段落**：字体菜单新增 Noto Sans CJK SC 固定入口（此前被上游字体嵌入政策的家族黑名单 + Adobe 版权检查双重拦截），选中后整段以该字体重写。
+- **新增文本框**：字体菜单四项——Noto Sans CJK SC / Helvetica / Times / Courier；选中 Noto 后整框（含英文）以思源黑体绘制，不选时输入中文自动走思源黑体。
+- **新增文本中文管线**：AddedText 绘制路径新增 Han 脚本（复用泰文 Type 3 轮廓机制）：中文此前被 undrawable 校验直接拒绝，现可输入，Type 3 轮廓 + ToUnicode（可复制可搜索），逐字换行含标点禁则。
+- **新增文本行距**：AddedText 新增 `leading` 字段（默认 1.2 单倍），格式面板行距下拉对新增文本开放（预设 1.0–3.0，对齐 Acrobat），写入 `Leading` 键持久化；段落间距仍为文本编辑器专属。
+
+### 变更
+
+**字体嵌入政策放开（本地自用）**
+
+- `validate_document_input` 移除 Source Han / Noto CJK 家族名黑名单与 Adobe 版权 fail-closed 检查，思源系字体可经「Installed fonts…」「Load font…」嵌入 PDF；许可证声明校验保留（OFL/Apache 等）。
+
+### 修复
+
+- **Noto 盒子字体持久化**：AddedText 新增 `face` 字段，写入 `Face` 键并在打开时回读，选思源黑体的文本框保存重开、重排后字体保持。
+- **字体菜单单高亮**：选 Noto Sans CJK SC 时标准字体不再同时高亮（face 与字族高亮互斥，任何时刻仅一项）。
+- **打包模型缓存**：`packaging/env.sh` 的 `stage_models` 优先使用本地 `assets/models/` 缓存，只补缺失文件，不再每次打包依赖 creativecommons.org 在线下载。
+
 ## [0.22-2026-12-09]
 
 ### 变更

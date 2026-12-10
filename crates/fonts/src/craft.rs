@@ -75,6 +75,18 @@ pub fn document_thai_font() -> Option<&'static CraftFont> {
     ui_thai_fonts().into_iter().next()
 }
 
+/// The face for Chinese text written into PDFs: the first `Hans` face (Noto Sans CJK SC when the
+/// craft-fonts checkout has one). `None` without craft-fonts or a Hans face.
+pub fn document_han_font() -> Option<&'static CraftFont> {
+    CRAFT_FONTS.iter().find(|f| f.covers("Hans"))
+}
+
+/// The bundled face whose family is `family`, for a style that names the face a whole text box
+/// draws with. `None` when this build has no such face.
+pub fn bundled_face(family: &str) -> Option<&'static CraftFont> {
+    CRAFT_FONTS.iter().find(|f| f.family == family)
+}
+
 /// The `Deva` craft-fonts faces for Devanagari interface text (the Hindi catalog, file names,
 /// document titles), in manifest order. Empty when built without craft-fonts or when its revision
 /// has no Devanagari face; a desktop build then falls back to one font already installed on the

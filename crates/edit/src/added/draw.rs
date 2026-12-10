@@ -1,5 +1,5 @@
 use super::layout::{
-    Piece, arabic_error, hebrew_error, is_arabic, is_hebrew, is_thai, latin_width, norm, shaped_layout, text_rect, thai_error, wrapped,
+    Piece, arabic_error, hebrew_error, is_arabic, is_han, is_hebrew, is_thai, latin_width, norm, shaped_layout, text_rect, thai_error, wrapped,
 };
 use super::types::{AddedText, Align, Family, Ink};
 use super::{
@@ -69,6 +69,7 @@ pub(super) fn draw_laid_shaped(
             ShapedScript::Arabic => arabic_error(e, &c.text),
             ShapedScript::Hebrew => hebrew_error(e, &c.text),
             ShapedScript::Thai => thai_error(e, &c.text),
+            ShapedScript::Han => EditError::Invalid(pdfcraft_fonts::shaped_text::han_message(e, &c.text)),
             ShapedScript::Latin => EditError::Invalid(pdfcraft_fonts::shaped_text::latin_message(e, &c.text)),
         })?;
     out.extend(format!("BT {}\n", t.fill_op()).bytes());
@@ -83,7 +84,7 @@ pub(super) fn draw_laid_shaped(
         out.extend(format!("/Span <</ActualText <FEFF{logical}>>> BDC\n").bytes());
         let spaces = line.matches(' ').count();
         let (x, tw) = placed(t, r, &paragraphs, i, *w, spaces, *rtl);
-        let y = r[3] - (i as f64 * 1.2 + 0.95) * t.size;
+        let y = r[3] - (i as f64 * t.leading + 0.95) * t.size;
         let mut pen = x;
         let mut current = None;
         for piece in pieces {
@@ -134,9 +135,13 @@ pub(super) fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict
             let mut fonts = Dict::new();
             fonts.set(name.clone().into_bytes(), Object::Dict(font));
             let face_or_new = |has: fn(char) -> bool, face: bool| t.text.chars().any(has) && (face || !existing);
-            if t.text.chars().any(is_thai)
+            // A box that names a bundled face draws everything with it; without the face the
+            // standard path draws it (and refuses what WinAnsi can't).
+            if t.face.as_deref().and_then(pdfcraft_fonts::bundled_face).is_some()
+                || t.text.chars().any(is_thai)
                 || face_or_new(is_arabic, pdfcraft_fonts::document_arabic_font().is_some())
                 || face_or_new(is_hebrew, pdfcraft_fonts::document_hebrew_font(false).is_some())
+                || face_or_new(is_han, pdfcraft_fonts::document_han_font().is_some())
             {
                 draw_shaped(doc, t, taken, &mut fonts, &mut out)?;
                 res.set(b"Font".to_vec(), Object::Dict(fonts));
@@ -154,7 +159,7 @@ pub(super) fn draw(doc: &mut Document, c: &Content, view: [f64; 6], taken: &Dict
             for (i, (line, ..)) in all.iter().enumerate() {
                 let w = latin_width(t, line);
                 // Baseline: 0.8 em below the line top.
-                let y = r[3] - (i as f64 * 1.2 + 0.95) * t.size;
+                let y = r[3] - (i as f64 * t.leading + 0.95) * t.size;
                 // Justified: word spacing makes every line of a paragraph but its last fill the box.
                 let (x, tw) = placed(t, r, &paragraphs, i, w, line.matches(' ').count(), false);
                 out.extend(format!("1 0 0 1 {} {} Tm {} Tw ", n(x), n(y), n(tw)).bytes());
@@ -204,6 +209,11 @@ pub(super) fn params(c: &Content) -> Dict {
             d.set(b"Kind".to_vec(), Object::name("Text"));
             d.set(b"Text".to_vec(), PdfString::text(&t.text));
             d.set(b"Font".to_vec(), Object::name(t.family.base_font(t.bold, t.italic)));
+            // The bundled face the whole box draws with, beside the standard font it falls back
+            // to without it.
+            if let Some(family) = &t.face {
+                d.set(b"Face".to_vec(), PdfString::text(family));
+            }
             d.set(b"Size".to_vec(), Object::Real(t.size));
             d.set(b"Color".to_vec(), arr(&t.color));
             // The ink beside its RGB look, which a reader that knows no ink keeps showing.
@@ -221,6 +231,10 @@ pub(super) fn params(c: &Content) -> Dict {
             d.set(b"Rect".to_vec(), arr(&text_rect(t)));
             if t.char_spacing != 0.0 {
                 d.set(b"CharSpacing".to_vec(), Object::Real(t.char_spacing));
+            }
+            // Items written before leading draw at single spacing; only the rest carries it.
+            if t.leading != 1.2 {
+                d.set(b"Leading".to_vec(), Object::Real(t.leading));
             }
         }
         Content::Image(i) => {

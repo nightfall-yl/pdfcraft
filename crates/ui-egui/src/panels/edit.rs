@@ -279,7 +279,7 @@ fn format_section(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens) {
             t,
             &mut ed.look,
             Some(&mut ed.extras),
-            Fonts { sources: Some(&sources), shown, mixed_size },
+            Fonts { sources: Some(&sources), shown, noto: false, mixed_size },
             Some(paragraphs),
         );
         if out.size_committed {
@@ -303,6 +303,11 @@ fn format_section(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens) {
                 changed = true;
             }
             Some(FontChoice::Load) => app.pick_files(crate::files::FilePurpose::TextFont { page: ed.page }, false),
+            Some(FontChoice::Bundled(index)) => {
+                if let Some(font) = pdfcraft_fonts::CRAFT_FONTS.get(index) {
+                    app.use_files(crate::files::FilePurpose::TextFont { page: ed.page }, vec![(font.name(), font.bytes.to_vec())]);
+                }
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Some(FontChoice::Installed(path)) => app.use_paths(crate::files::FilePurpose::TextFont { page: ed.page }, &[path]),
             #[cfg(target_arch = "wasm32")]
@@ -385,18 +390,32 @@ fn format_section(app: &mut PdfCraftApp, ui: &mut egui::Ui, t: &Tokens) {
     }
 }
 
-/// Format text for added text: the standard families, size, colour, style and alignment
-/// (of the lines `paragraphs` selects, while the text is being typed).
+/// Format text for added text: the standard families, the bundled Chinese face, size, colour,
+/// style and alignment (of the lines `paragraphs` selects, while the text is being typed).
 fn added_text_format(
     ui: &mut egui::Ui,
     t: &Tokens,
     style: &mut pdfcraft_engine::AddedText,
     paragraphs: Option<crate::format_text_ui::Paragraphs>,
 ) -> crate::format_text_ui::Outcome {
-    let shown = style.family.label().to_string();
-    let out = crate::format_text_ui::panel(ui, t, style, None, crate::format_text_ui::Fonts { sources: None, shown, mixed_size: false }, paragraphs);
-    if let Some(crate::format_text_ui::FontChoice::Family(family)) = out.font {
-        style.family = family;
+    let shown = style.face.clone().unwrap_or_else(|| style.family.label().to_string());
+    let out = crate::format_text_ui::panel(
+        ui,
+        t,
+        style,
+        None,
+        crate::format_text_ui::Fonts { sources: None, shown, noto: true, mixed_size: false },
+        paragraphs,
+    );
+    match out.font {
+        Some(crate::format_text_ui::FontChoice::Family(family)) => {
+            style.family = family;
+            style.face = None;
+        }
+        // The whole box draws with the bundled face; the standard family stays what a rebuild
+        // without the face falls back to.
+        Some(crate::format_text_ui::FontChoice::Bundled(index)) => style.face = Some(pdfcraft_fonts::CRAFT_FONTS[index].family.to_string()),
+        _ => {}
     }
     out
 }

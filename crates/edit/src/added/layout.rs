@@ -1,6 +1,7 @@
 use super::types::{AddedImage, AddedText};
 use super::{
-    Content, Document, EditError, GlyphError, Level, ObjRef, Object, ParagraphBidiInfo, ShapedScript, shape_arabic, shape_hebrew, shape_thai,
+    Content, Document, EditError, GlyphError, Level, ObjRef, Object, ParagraphBidiInfo, ShapedScript, shape_arabic, shape_han, shape_hebrew,
+    shape_thai,
 };
 
 pub(super) fn nums(doc: &Document, o: Option<&Object>) -> Vec<f64> {
@@ -35,11 +36,16 @@ pub(super) fn wrapped(t: &AddedText) -> Vec<(String, bool, usize)> {
     WRAP_CALLS.with(|c| c.set(c.get().saturating_add(1)));
     let width = (t.rect[2] - t.rect[0]).max(t.size);
     let mut out = Vec::new();
+    let face_box = t.face.is_some();
     for (index, para) in t.text.split('\n').enumerate() {
         // Arabic or Hebrew: laid out with the bidirectional algorithm and shaped.
         let rtl_script = para.chars().any(|c| is_arabic(c) || is_hebrew(c));
         let thai = para.chars().any(is_thai);
-        if thai
+        let han = para.chars().any(is_han);
+        // Chinese (like Thai) wraps between characters where no word boundary offers one, so a
+        // Han paragraph takes the character-atom wrapper the Thai one uses; a box that names a
+        // bundled face shapes every run, so it wraps that way too.
+        if (thai || han || face_box)
             && !rtl_script
             && let Ok(lines) = thai_lines(t, para, width)
         {
@@ -51,7 +57,7 @@ pub(super) fn wrapped(t: &AddedText) -> Vec<(String, bool, usize)> {
         // sum of its words' and shaping stays linear in the paragraph's length. The space is the
         // paragraph's; a space between Latin words is drawn in the item's font, a few hundredths
         // of an em apart.
-        let measure = |s: &str| if rtl_script || thai { shaped_width(t, s, rtl) } else { latin_width(t, s) };
+        let measure = |s: &str| if rtl_script || thai || han || face_box { shaped_width(t, s, rtl) } else { latin_width(t, s) };
         let space = measure(" ");
         let (mut line, mut line_w) = (String::new(), 0.0);
         // Widths add up (the standard-14 widths have no kerning), so each word is measured once
@@ -175,7 +181,7 @@ fn thai_words(atoms: Vec<(String, f64)>) -> Vec<Vec<(String, f64)>> {
     words
 }
 
-pub(super) use pdfcraft_fonts::shaped_text::{Piece, is_thai};
+pub(super) use pdfcraft_fonts::shaped_text::{Piece, is_han, is_thai};
 
 /// Arabic letters, marks, digits and punctuation: an item with any of them is shaped with the
 /// craft-fonts Arabic face.
@@ -191,9 +197,24 @@ pub(super) fn is_hebrew(c: char) -> bool {
 
 /// The first character of `t` that would be drawn as `?`: outside WinAnsiEncoding and not drawn
 /// with the craft-fonts Arabic (#125) or Hebrew (#128) face, or Arabic or Hebrew that the face can't
-/// draw (or that has no face to draw it). Page-content tools refuse such text; the Add-text editor
-/// keeps it open.
+/// draw (or that has no face to draw it), or a character the bundled face the box names can't draw.
+/// Page-content tools refuse such text; the Add-text editor keeps it open.
 pub fn first_undrawable(t: &AddedText) -> Option<char> {
+    // A box that names a bundled face draws everything with it: anything the face can't show is
+    // undrawable, and a face this build doesn't have can't draw anything.
+    if let Some(family) = &t.face {
+        return t.text.chars().find(|c| {
+            !matches!(c, '\n' | '\r')
+                && !pdfcraft_fonts::bundled_face(family).is_some_and(|face| pdfcraft_fonts::embedding::covers(face.bytes, &c.to_string()))
+        });
+    }
+    if t.text.chars().any(is_han) {
+        if let Some(c) = t.text.chars().find(|c| is_han(*c) && !pdfcraft_fonts::han_has(*c)) {
+            return Some(c);
+        }
+        let rest = AddedText { text: t.text.chars().filter(|c| !is_han(*c)).collect(), ..t.clone() };
+        return first_undrawable(&rest);
+    }
     if t.text.chars().any(is_thai) {
         if let Some(c) = t.text.chars().find(|c| is_thai(*c) && !pdfcraft_fonts::thai_has(*c)) {
             return Some(c);
@@ -222,11 +243,12 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
     })
 }
 
-/// Whether `t` has Arabic or Hebrew that its craft-fonts face draws (so `draw` lays it out with
-/// [`draw_shaped`]).
+/// Whether `t` has Arabic, Hebrew or Chinese that its craft-fonts face draws (so `draw` lays it
+/// out with [`draw_shaped`]).
 fn shaped_by_a_face(t: &AddedText) -> bool {
     (pdfcraft_fonts::document_arabic_font().is_some() && t.text.chars().any(is_arabic))
         || (pdfcraft_fonts::document_hebrew_font(false).is_some() && t.text.chars().any(is_hebrew))
+        || (pdfcraft_fonts::document_han_font().is_some() && t.text.chars().any(is_han))
 }
 
 /// An Arabic character the face shapes and draws (U+061C, a direction mark, is dropped).
@@ -276,8 +298,14 @@ pub(super) fn shaped_layout(t: &AddedText, line: &str, rtl: bool) -> Result<(Vec
         let mut segments: Vec<(Option<ShapedScript>, String)> = Vec::new();
         for c in text.chars().filter(|c| !is_bidi_control(*c)) {
             let after_hebrew = segments.last().is_some_and(|(kind, _)| *kind == Some(ShapedScript::Hebrew));
-            let script = if is_thai(c) {
+            let script = if t.face.is_some() {
+                // The whole box draws with the named bundled face: Latin, spaces and CJK alike
+                // come from it, shaped the way a Han run is (glyphs from the face's charmap).
+                Some(ShapedScript::Han)
+            } else if is_thai(c) {
                 Some(ShapedScript::Thai)
+            } else if is_han(c) {
+                Some(ShapedScript::Han)
             } else if is_hebrew(c) || (run_rtl && after_hebrew && !c.is_alphanumeric() && pdfcraft_fonts::hebrew_has(c)) {
                 Some(ShapedScript::Hebrew)
             } else if is_arabic(c) || (run_rtl && !c.is_alphanumeric() && pdfcraft_fonts::arabic_has(c)) {
@@ -299,6 +327,7 @@ pub(super) fn shaped_layout(t: &AddedText, line: &str, rtl: bool) -> Result<(Vec
                     ShapedScript::Arabic => shape_arabic(&s, run_rtl).map_err(|e| arabic_error(e, &s))?,
                     ShapedScript::Hebrew => shape_hebrew(&s, run_rtl).map_err(|e| hebrew_error(e, &s))?,
                     ShapedScript::Thai => shape_thai(&s).map_err(|e| thai_error(e, &s))?,
+                    ShapedScript::Han => shape_han(&s).map_err(|e| EditError::Invalid(pdfcraft_fonts::shaped_text::han_message(e, &s)))?,
                     // Not a script this layout splits out; shaped as such all the same.
                     ShapedScript::Latin => {
                         pdfcraft_fonts::shape_latin(&s).map_err(|e| EditError::Invalid(pdfcraft_fonts::shaped_text::latin_message(e, &s)))?
@@ -349,7 +378,7 @@ pub(super) fn thai_error(e: GlyphError, text: &str) -> EditError {
 /// The box a text item occupies (height from its lines).
 pub fn text_rect(t: &AddedText) -> [f64; 4] {
     let r = norm(t.rect);
-    let h = lines(t).len().max(1) as f64 * t.size * 1.2;
+    let h = lines(t).len().max(1) as f64 * t.size * t.leading;
     [r[0], r[3] - h, r[2], r[3]]
 }
 
