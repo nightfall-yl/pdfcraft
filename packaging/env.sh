@@ -93,6 +93,12 @@ stage_models() {
   local dest="$1"
   mkdir -p "$dest"
   dest="$(cd "$dest" && pwd)"
+  # 自用 fork: assets/models/ 已有经 `cargo xtask models` SHA-256 校验的缓存时先拷贝，
+  # xtask 只补缺失或校验不过的文件，避免打包时重新联网下载（creativecommons.org 在部分
+  # 网络不可达，会让打包卡死在许可证文本上）。
+  if [[ -d "$ROOT/assets/models" ]]; then
+    cp "$ROOT/assets/models/"* "$dest"/ 2>/dev/null || true
+  fi
   (cd "$ROOT" && cargo xtask models "$dest")
   rm -f "$dest"/*.part
   if ! ls "$dest"/*.LICENCE.txt >/dev/null 2>&1 || [[ ! -s "$dest/ATTRIBUTION.txt" ]]; then
