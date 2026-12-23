@@ -319,6 +319,12 @@ pub(crate) fn audit_table(ui: &mut egui::Ui, rows: &[pdfcraft_engine::optimize::
     use egui::{TextWrapMode, WidgetText};
     ui.label(RichText::new(tl!("What takes up the space in this file, by kind of content.")).color(t.text_muted));
     ui.add_space(8.0);
+    // No editable COS to measure: an empty result is "unavailable", not Total 0 / 100.00%.
+    if rows.is_empty() {
+        ui.label(RichText::new(tl!("Space usage is unavailable for this file.")).color(t.text_muted));
+        ui.add_space(8.0);
+        return;
+    }
     // Every cell is laid out first so each column can be exactly as wide as its widest cell. A
     // right-to-left layout in a grid's last column takes the rest of the window instead, which
     // drew the percentages at the dialog's far edge, away from their rows.
