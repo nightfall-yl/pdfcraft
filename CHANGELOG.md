@@ -4,6 +4,33 @@
 
 > 0.23 分支的对应变更见 `my-patches` 分支的 CHANGELOG.md。
 
+## [0.22-2026-12-23]
+
+### 修复
+
+**上游 12-09 以来 fix 第一批摘取（16 提交）**
+
+- **OCR 模型读取上限**（`f57c61668`，port of `3de3b2a67`）：模型文件读取加 512 MiB 上限并改为内存加载，防声明膨胀。前置先摘去重（`bab4af55e`，port of `c7e8cf86a`）：去除重叠的重复 detector 读数（fork 原无该逻辑）。
+- **create PNG 头校验**（`d6d503d93`，port of `8b33b3d7b`）：拒绝 IHDR 声明远超文件实际容量的 PNG（1200× 宽 + 1 MiB 阈值）。
+- **LibreOffice 调用加固 ×3**（`e15d68437` / `5860f1b6d` / `e95b14f7d`，#7895 review 系列）：相对环境值构建的 defaults 跳过；私有目录运行且 taskkill 仅取自完整 SystemRoot；WorkDir 按完整路径命名。冲突 1 处取上游绝对路径版。
+- **表单 AF 八进制转义**（`5d9d53be1`，#10271）：AF 助手字符串中的遗留八进制转义按 ECMA-262 Annex B 读取。
+- **automation follow 目录重试**（`c6e65102c`，#10167）：另一并发 run 中途创建的监视目录，轮询重试后接受。
+- **偏好页 GNOME 说明仅 Linux**（`8334a3221`，port of `aab47bbe9`，手工适配）：fork 偏好页为自研卡片布局，按上游语义仅 Linux 显示标题栏集成说明。
+- **Space Audit 空结果**（`1d0e688e8`，port of `70f912fcc` 之半）：空结果显示 unavailable 而非 Total 0；另一半 `289008c4c` fork 的同步模型天然具备，未摘。
+- **编号字形名特性链 ×4**（`1d7ee96ee` ← `6bec3efb5`、`944a7bd67` ← `cd6a385e3`、`d5ea860be` ← `f9449e6b9`、`a089cc76d` ← `fdca63708`）：`/G41` 式编号字形名按其自身码点读取、元数据 fail-closed、MacExpert 读取、命名 base encoding 为唯一来源且猜测不写文本。`f9449e6b9` 上游 diff 4700 行为换行符噪音，实际逻辑 2 行，已手工移植；`cd6a385e3` 冲突 1 处取上游。
+- **CLI split all-or-none**（`79de29214`，port of `9f446c845` #8539，上游 #1793）：split 的每个分片先落盘暂存、全部就绪后才逐一替换目标，任一分片写失败则报错且既有输出原样保留、无暂存残留。适配：pinned craft-libs 的 `craft::atomic` 无 `create_new_keeping`，`HeldRenames` 仅覆写 `rename`，Windows 隐藏/系统属性恢复改为每个真实 rename 后执行。
+
+### 暂不移植
+
+**fork 无此 bug 的 fix（5 个 + 1 个系列之半，留痕）**
+
+- `1acc2673f`：fork 的 write_result 本用 `symlink_metadata`。
+- `773ed6d96`：fork 文案本就是 "A document script"。
+- `57f1a079a`：fork 上标是 Unicode 字形方案，无 Runs/base_size。
+- `0ef1fda96`：fork 无 `MenuItem::new`。
+- `96d6da669`：fork 的 synthetic_docx 用真实 export_office 生成。
+- `289008c4c`：见上，Space Audit 系列之半，fork 同步模型天然具备。
+
 ## [0.22-2026-12-10]
 
 ### 新增
