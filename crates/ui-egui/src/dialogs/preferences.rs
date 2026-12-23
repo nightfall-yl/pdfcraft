@@ -673,9 +673,15 @@ fn card_general(ui: &mut egui::Ui, app: &mut PdfCraftApp, t: &Tokens, ctx: &mut 
     }
 
     if app.window_controls.is_some() {
-        ctx.checkbox(ui, &mut app.system_title_bar, tl!("Use system title bar"), t).on_hover_text(tl!(
-            "Show a basic title bar for the window buttons instead of the tab strip. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme."
-        ));
+        // The GNOME note matters only on Linux; other systems see the plain explanation.
+        let help = if cfg!(target_os = "linux") {
+            tl!(
+                "Show a basic title bar for the window buttons instead of the tab strip. GNOME doesn't draw title bars for apps, so this one doesn't follow its theme."
+            )
+        } else {
+            tl!("Show a basic title bar for the window buttons instead of the tab strip.")
+        };
+        ctx.checkbox(ui, &mut app.system_title_bar, tl!("Use system title bar"), t).on_hover_text(help);
     }
 }
 
