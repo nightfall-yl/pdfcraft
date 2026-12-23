@@ -1803,7 +1803,9 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool, reads: &mut Reads<'
                 }
             }
             // Symbol and ZapfDingbats with no Latin base named stay unread, as above.
-            let latin = named.is_some() || !symbolic_builtin;
+            // MacExpert's numbered names are small caps, oldstyle figures and fractions, not Latin
+            // at these codes: they read as nothing, not as their Latin-1 characters.
+            let latin = named.is_some() || (!symbolic_builtin && base_name.as_deref() != Some(b"MacExpertEncoding".as_slice()));
             if latin && matches!(font.name(b"Subtype"), Some(b"Type1" | b"MMType1" | b"Type3")) {
                 let unread: Vec<(u32, String)> = unread.into_iter().collect();
                 let guesses = numbered_name_texts(&unread, named);
@@ -2078,6 +2080,18 @@ mod encoding_tests {
         enc.set(b"Differences".to_vec(), Object::Array(vec![Object::Int(0x61), Object::name("G61")]));
         let (doc, d) = simple("Symbol", None, Some(Object::Dict(enc)));
         assert_eq!(Metrics::from_dict(&doc, &d).text_of(0x61), None);
+    }
+
+    /// `f9449e6b9`: numbered glyph names under MacExpert read as nothing, not Latin-1.
+    #[test]
+    fn numbered_glyph_names_under_mac_expert_read_as_nothing() {
+        let mut enc = Dict::new();
+        enc.set(b"BaseEncoding".to_vec(), Object::name("MacExpertEncoding"));
+        enc.set(b"Differences".to_vec(), Object::Array(vec![Object::Int(0x41), Object::name("G41")]));
+        let (doc, d) = simple("Expert", None, Some(Object::Dict(enc)));
+        let m = Metrics::from_dict(&doc, &d);
+        assert_eq!(m.text_of(0x41), None);
+        assert!(!m.text_is_guess(0x41));
     }
 
     #[test]
