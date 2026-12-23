@@ -354,9 +354,15 @@ pub(crate) fn split(args: &[String]) -> Result<(), CliError> {
     // An output folder that does not exist yet is created (#249); one that can't be is reported
     // as the folder's problem, not as the first part's.
     std::fs::create_dir_all(&dir).map_err(|e| format!("split: --out-dir {}: {e}", dir.display()))?;
-    for (a, b, bytes) in parts {
-        let name = dir.join(if a == b { format!("{stem}-p{a}.pdf") } else { format!("{stem}-p{a}-{b}.pdf") });
-        write_pdf(&name, &bytes)?;
+    let files: Vec<(PathBuf, Vec<u8>)> = parts
+        .into_iter()
+        .map(|(a, b, bytes)| (dir.join(if a == b { format!("{stem}-p{a}.pdf") } else { format!("{stem}-p{a}-{b}.pdf") }), bytes))
+        .collect();
+    // Every part is staged before any replaces an existing file, so a part that can't be written
+    // fails the split with all the earlier outputs as they were (#1793).
+    let refs: Vec<(std::path::PathBuf, &[u8])> = files.iter().map(|(p, b)| (p.clone(), b.as_slice())).collect();
+    super::all_or_none::write_all_or_none(&refs)?;
+    for (name, _) in &files {
         stdout_line(format_args!("{}", name.display()))?;
     }
     Ok(())
