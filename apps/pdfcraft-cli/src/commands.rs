@@ -354,7 +354,7 @@ pub(crate) fn split(args: &[String]) -> Result<(), CliError> {
     // An output folder that does not exist yet is created (#249); one that can't be is reported
     // as the folder's problem, not as the first part's.
     std::fs::create_dir_all(&dir).map_err(|e| format!("split: --out-dir {}: {e}", dir.display()))?;
-    let files: Vec<(PathBuf, Vec<u8>)> = parts
+    let files: Vec<(PathBuf, std::sync::Arc<Vec<u8>>)> = parts
         .into_iter()
         .map(|(a, b, bytes)| (dir.join(if a == b { format!("{stem}-p{a}.pdf") } else { format!("{stem}-p{a}-{b}.pdf") }), bytes))
         .collect();

@@ -22,6 +22,8 @@ pdfcraft-preflight = { workspace = true }
 pdfcraft-automation = { workspace = true }
 pdfcraft-platform = { workspace = true }
 base64 = "0.23"
+# Held-back renames for `split`'s all-or-none outputs (all_or_none.rs).
+craft-atomic = { workspace = true }
 
 [dev-dependencies]
 # Decodes `render` output in tests/it/owner_password.rs.

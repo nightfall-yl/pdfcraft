@@ -3,11 +3,13 @@
 //! place, so a part that cannot be written leaves every existing file as it was (#1793).
 
 use std::cell::RefCell;
-use std::fs::{File, Metadata, Permissions};
+#[cfg(windows)]
+use std::fs::Metadata;
+use std::fs::{File, Permissions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use craft::atomic::{AtomicFs, NewFilePermissions, RealFs, RenameRetry, retry_rename};
+use craft_atomic::{AtomicFs, NewFilePermissions, RealFs, RenameRetry, retry_rename};
 
 /// [`RealFs`], except that a rename is recorded instead of done: `(staging file, target)`.
 /// The writer's one step after its rename, restoring hidden and system bits on Windows, is
@@ -73,7 +75,7 @@ fn stage(held: &HeldRenames, path: &Path, bytes: &[u8]) -> Result<(), String> {
             return Err(format!("{}: the file is read-only", path.display()));
         }
     }
-    craft::atomic::atomic_write_custom(held, RenameRetry::platform(), path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+    craft_atomic::atomic_write_custom(held, RenameRetry::platform(), path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Rename every staged file over its target, in order. `files` names them as the caller gave
