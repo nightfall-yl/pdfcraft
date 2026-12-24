@@ -1816,7 +1816,6 @@ fn unicode_map(doc: &Document, font: &Dict, composite: bool, reads: &mut Reads<'
                 out.guessed.extend(guesses.iter().map(|(code, _)| *code));
                 out.encoding.extend(guesses);
             }
-            }
         }
     }
     match font.get(b"ToUnicode").map(|t| doc.resolve(t)).as_deref() {
