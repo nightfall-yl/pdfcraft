@@ -375,63 +375,66 @@ pub(crate) fn panel(
     // own leading), a text box being typed carries its own. Paragraph spacing is the text
     // editor's (added text has no space between paragraphs), so its half alone stays gated.
     let mut fallback = Extras::default();
-    let e = extras.as_deref_mut().unwrap_or(&mut fallback);
-    row(ui, |ui| {
-        let label = labelled_icon(ui, t, "arrow-up-down", tl!("Line spacing"));
-        let own = tl!("Auto").to_string();
-        let (mut value, auto) = match extras.as_deref_mut() {
-            Some(e) => (e.line_spacing, e.line_spacing == 0.0),
-            None => (look.leading, false),
-        };
-        let shown = if auto { own.clone() } else { number(value) };
-        let menu = outlined(ui, |ui| {
-            ui.set_max_width(half);
-            // The column is `half` wide in every language: a longer "Auto" is cut short (the
-            // menu and the tooltip have it whole).
-            craft_ui::ComboBox::from_id_salt("format-line-spacing")
-                .selected_text(centred(ui, &shown))
-                .width(half)
-                .wrap_mode(egui::TextWrapMode::Truncate)
-                .show_ui(ui, |ui| {
-                    if extras.is_some() {
-                        ui.selectable_value(&mut value, 0.0, own.as_str());
-                    }
-                    for v in LINE_SPACINGS {
-                        ui.selectable_value(&mut value, v, number(v));
-                    }
-                })
-                .response
-                .labelled_by(label.id)
-        })
-        .inner;
-        match extras.as_deref_mut() {
-            Some(e) => e.line_spacing = value,
-            None => look.leading = value,
-        }
-        menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tl!("Line spacing")));
-        menu.on_hover_text(shown.clone());
-        ui.add_space(8.0);
-        ui.add_enabled_ui(editing, |ui| {
-            let label = labelled_icon(ui, t, "pilcrow", tl!("Paragraph spacing"));
-            let spacing = Number { value: &mut e.paragraph_spacing, range: PARAGRAPH_SPACING_RANGE, speed: 0.5, suffix: " pt" };
-            number_with_presets(ui, spacing, &PARAGRAPH_SPACINGS, half, (label.id, tl!("Paragraph spacing")))
-                .on_hover_text(tl!("Between paragraphs: press Enter in the box to start one"));
+    {
+        let e = extras.as_deref_mut().unwrap_or(&mut fallback);
+        row(ui, |ui| {
+            let label = labelled_icon(ui, t, "arrow-up-down", tl!("Line spacing"));
+            let own = tl!("Auto").to_string();
+            // Line spacing is always live: existing text keeps it in the extras (0 = Auto, the
+            // block's own leading), a text box being typed carries its own.
+            let (mut value, auto) = if editing { (e.line_spacing, e.line_spacing == 0.0) } else { (look.leading, false) };
+            let shown = if auto { own.clone() } else { number(value) };
+            let menu = outlined(ui, |ui| {
+                ui.set_max_width(half);
+                // The column is `half` wide in every language: a longer "Auto" is cut short (the
+                // menu and the tooltip have it whole).
+                craft_ui::ComboBox::from_id_salt("format-line-spacing")
+                    .selected_text(centred(ui, &shown))
+                    .width(half)
+                    .wrap_mode(egui::TextWrapMode::Truncate)
+                    .show_ui(ui, |ui| {
+                        if editing {
+                            ui.selectable_value(&mut value, 0.0, own.as_str());
+                        }
+                        for v in LINE_SPACINGS {
+                            ui.selectable_value(&mut value, v, number(v));
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id)
+            });
+            if editing {
+                e.line_spacing = value;
+            } else {
+                look.leading = value;
+            }
+            menu.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tl!("Line spacing")));
+            menu.on_hover_text(shown.clone());
+            ui.add_space(8.0);
+            // Paragraph spacing is the text editor's (added text has no space between
+            // paragraphs), so its half alone stays gated.
+            ui.add_enabled_ui(editing, |ui| {
+                let label = labelled_icon(ui, t, "pilcrow", tl!("Paragraph spacing"));
+                let spacing = Number { value: &mut e.paragraph_spacing, range: PARAGRAPH_SPACING_RANGE, speed: 0.5, suffix: " pt" };
+                number_with_presets(ui, spacing, &PARAGRAPH_SPACINGS, half, (label.id, tl!("Paragraph spacing")))
+                    .on_hover_text(tl!("Between paragraphs: press Enter in the box to start one"));
+            });
         });
-    });
-    // Any value the engine takes can be typed; the lists hold the common ones. Added text has
-    // character spacing of its own (#4245), but no scale yet.
-    row(ui, |ui| {
-        ui.add_enabled_ui(editing, |ui| {
-            let label = labelled_icon(ui, t, "move-horizontal", tl!("Horizontal scale"));
-            let scale = Number { value: &mut e.scale, range: SCALE_RANGE, speed: 1.0, suffix: " %" };
-            number_with_presets(ui, scale, &SCALES, half, (label.id, tl!("Horizontal scale")));
+        // Any value the engine takes can be typed; the lists hold the common ones. Added text
+        // has character spacing of its own (#4245), but no scale yet.
+        row(ui, |ui| {
+            ui.add_enabled_ui(editing, |ui| {
+                let label = labelled_icon(ui, t, "move-horizontal", tl!("Horizontal scale"));
+                let scale = Number { value: &mut e.scale, range: SCALE_RANGE, speed: 1.0, suffix: " %" };
+                number_with_presets(ui, scale, &SCALES, half, (label.id, tl!("Horizontal scale")));
+            });
+            ui.add_space(8.0);
+            let label = labelled_icon(ui, t, "arrow-left-right", tl!("Character spacing"));
+            let value = if editing { &mut e.char_spacing } else { &mut look.char_spacing };
+            let spacing = Number { value, range: CHAR_SPACING_RANGE, speed: 0.1, suffix: " pt" };
+            number_with_presets(ui, spacing, &CHAR_SPACINGS, half, (label.id, tl!("Character spacing")));
         });
-        ui.add_space(8.0);
-        let label = labelled_icon(ui, t, "arrow-left-right", tl!("Character spacing"));
-        let value = if editing { &mut e.char_spacing } else { &mut look.char_spacing };
-        let spacing = Number { value, range: CHAR_SPACING_RANGE, speed: 0.1, suffix: " pt" };
-        number_with_presets(ui, spacing, &CHAR_SPACINGS, half, (label.id, tl!("Character spacing")));
-    });
+    }
 
     out.size_committed = size_committed;
     out.changed = out.changed || size_committed || (look.clone(), extras.as_deref().copied()) != before;

@@ -70,11 +70,19 @@ done
 if command -v iconutil >/dev/null; then
   SET="$TMP/pdfcraft.iconset"
   mkdir -p "$SET"
-  for s in 16 32 128 256 512; do
-    render "$MAC" "$s" "$SET/icon_${s}x${s}.png"
-    render "$MAC" $((s * 2)) "$SET/icon_${s}x${s}@2x.png"
-  done
-  iconutil -c icns -o "$DIR/pdfcraft.icns" "$SET"
+  render "$MAC" 16 "$SET/icon_16x16.png"
+  render "$MAC" 32 "$SET/icon_16x16@2x.png"
+  render "$MAC" 32 "$SET/icon_32x32.png"
+  render "$MAC" 64 "$SET/icon_32x32@2x.png"
+  render "$MAC" 128 "$SET/icon_128x128.png"
+  render "$MAC" 256 "$SET/icon_128x128@2x.png"
+  render "$MAC" 256 "$SET/icon_256x256.png"
+  render "$MAC" 512 "$SET/icon_256x256@2x.png"
+  render "$MAC" 512 "$SET/icon_512x512.png"
+  render "$MAC" 1024 "$SET/icon_512x512@2x.png"
+  if ! iconutil -c icns -o "$DIR/pdfcraft.icns" "$SET"; then
+    echo "warning: iconutil rejected the generated iconset; keeping the existing pdfcraft.icns" >&2
+  fi
 else
   echo "warning: iconutil not found (macOS only); pdfcraft.icns not regenerated" >&2
 fi
