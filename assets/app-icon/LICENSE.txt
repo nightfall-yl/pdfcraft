@@ -1,14 +1,10 @@
-PdfCraft app icon (pdfcraft-master.icns and every file derived from it: pdfcraft-1024.png,
-pdfcraft.icns, pdfcraft.ico and hicolor/ in this directory, plus apps/pdfcraft-web/favicon.ico).
+PdfCraft app and PDF document icons (assets/app-icon/*.svg and generated platform
+files in this directory, plus apps/pdfcraft-web/favicon.ico).
 
-The earlier vector artwork (pdfcraft.svg) is retained only for the macOS DMG background.
-
-Original artwork made for this project by the project owner and supplied as PE_OS26_icon.icns
-(no third-party material). Licensed like the rest of PdfCraft, under either of
+Original artwork created for PdfCraft in this repository; no third-party material.
+Licensed under either of the following at your option:
 
   * Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
   * MIT license (https://opensource.org/licenses/MIT)
 
-at your option.
-
-Regenerate the derived files with packaging/icons.sh.
+Regenerate platform files with packaging/icons.sh.
